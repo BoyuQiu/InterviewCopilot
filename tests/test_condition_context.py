@@ -73,6 +73,34 @@ class ConditionContext(unittest.TestCase):
         self.assertFalse(reason)
         self.assertIn("不能推出斜率正确", prompt)
 
+    def test_resource_prompts_preserve_physical_limits(self):
+        session = Interview()
+        session.question("消息队列写入带宽跟不上怎么办？")["origin"] = "语音识别 · 自动问答"
+        prompt, reason = prompt_for(session, 0, "short", "简洁", "", "", False, prior_api="mock")
+        self.assertFalse(reason)
+        self.assertIn("容量与速率", prompt)
+        self.assertIn("上游能配合", prompt)
+
+    def test_short_resource_followup_and_split_transform(self):
+        from copilot.engine import Detector
+        d = Detector()
+        d.feed_many("不同进程同时更新一个计数器，会发生什么？", 1)
+        self.assertFalse(d.feed_many("如果只管其中一步。", 3))
+        self.assertEqual(d.feed_many("可不可以。", 4), ["如果只管其中一步，可不可以？"])
+        self.assertFalse(d.feed_many("能否把这个更新过程。", 6))
+        self.assertEqual(d.feed_many("改成一次原子更新。", 8), ["能否把这个更新过程改成一次原子更新？"])
+        self.assertFalse(d.feed_many("能不能把整个函数。", 11))
+        self.assertEqual(d.feed_many("什么是带宽？", 14), ["什么是带宽？"])
+
+    def test_file_collection_operation_and_short_question(self):
+        from copilot.engine import Detector
+        d = Detector()
+        self.assertFalse(d.feed_many("目录下有大量文件。", 2))
+        self.assertIn("文件", d.feed_many("为什么一次读一个很慢？", 3)[0])
+        self.assertFalse(d.feed_many("那我想读取其中一份。", 4))
+        self.assertEqual(d.feed_many("这么高效访问。", 6), ["那我想读取其中一份，怎么高效访问？"])
+        self.assertFalse(d.feed_many("我平时是这么高效访问。", 8))
+
     def test_resize_respects_display_goal(self):
         notes, refs, prompt = self.followup("怎样把位图缩小到原来一半？", "如果图上有细线，如何避免细节丢失？")
         self.assertIn("scikit-image.org", refs)

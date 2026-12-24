@@ -88,3 +88,15 @@ class ResourceTests(unittest.TestCase):
         raw = "排序时内层需要检查"
         other = "排序时内存需要检查"
         self.assertEqual(acoustic.select(review(raw, other, other)), raw)
+
+
+class LockReviewTests(unittest.TestCase):
+    def test_step_needs_action_and_support(self):
+        first = "对更新的这一部嘉锁"
+        second = "对更新的这一步嘉锁"
+        expected = "对更新的这一步加锁"
+        self.assertEqual(acoustic.select(review(first, second, expected)), expected)
+        self.assertEqual(acoustic.select(review(first, second, expected, gap=8)), first)
+        for a,b in [("为柜子那一部嘉锁", "为柜子那一步嘉锁"),
+                    ("对更新的这一部解锁", "对更新的这一步解锁")]:
+            self.assertEqual(acoustic.select(review(a,b,a[:-3]+"步加锁")), a)

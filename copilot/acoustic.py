@@ -513,6 +513,15 @@ def _term_proposals(raw, other, choices):
         if (raw[k] not in "存核层部网侧置外" and raw[:k] == other[:k] and raw[k+1:] == other[k+1:]
                 and min((g for r, g in choices[k].values() if r), default=0.) >= 2.):
             yield other, False, 2, 2.
+    # 给某项操作的步骤加锁。步骤由副模型确认，锁的动作须双方声学支持。
+    for m in re.finditer(r"(?:这|那|每|某)一(步).锁", other):
+        k = m.start(1)
+        if (raw[k-2:k] == other[k-2:k] and raw[k+1:k+3] == other[k+1:k+3]
+                and raw[k] != "步" and raw[k+1] not in "加解开死上门关挂闭链排"
+                and re.search(r"(?:给|对|为).{0,8}(?:入|出|读|写|改|更新|访问|执行|操作)的?$", raw[:k-2])
+                and choices[k+1].get("加", (99,99))[0] <= 1
+                and choices[k+1].get("加", (99,99))[1] <= 3.):
+            yield raw[:k] + "步加" + raw[k+2:], False, 3, 5.5
     # 双模型同意名词的边界。只有技术语境才允许使用通用名称。
     for word, cue, needs_algorithm in (
         ("单片机", r"电机|电源|启动|重启|复位|引脚|固件|烧录", False),
