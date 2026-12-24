@@ -1,0 +1,17 @@
+name: 提出建议
+description: 描述具体的练习场景与希望看到的变化
+title: "[Feature] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 练习时遇到的困难
+      description: 请使用虚构示例，避免提供个人资料。
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望流程和验收方法
+    validations:
+      required: true

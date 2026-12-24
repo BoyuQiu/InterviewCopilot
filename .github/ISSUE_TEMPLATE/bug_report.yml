@@ -1,0 +1,27 @@
+name: 报告问题
+description: 提供使用虚构数据复现的步骤
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传真实资料、原始日志、凭据或配对信息。安全问题请按 SECURITY.md 私下报告。
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: Windows 11 x64 / Python 3.12 / 版本号或提交号
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤与输入
+      description: 使用虚构的提问和回答。如涉及语音，请附期望文本和实际转写的脱敏示例。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期结果与实际表现
+    validations:
+      required: true
