@@ -4,7 +4,7 @@
 
 ## Windows 免安装版
 
-[下载 Windows x64 免安装包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.6/InterviewCopilot-0.1.0-beta.6-windows-x64.zip)，完整解压后双击 `InterviewCopilotPractice.exe`。只需下载文件名以 `windows-x64.zip` 结尾的包。对应源码、许可附件和校验值可在[发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.6)查看。无需运行下文的源码安装命令。
+[下载 Windows x64 免安装包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.7/InterviewCopilot-0.1.0-beta.7-windows-x64.zip)，完整解压后双击 `InterviewCopilotPractice.exe`。只需下载文件名以 `windows-x64.zip` 结尾的包。对应源码、许可附件和校验值可在[发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.7)查看。无需运行下文的源码安装命令。
 
 打开「模型管理 → 下载模型」可分别选择语音转写、普通话复核、轻量问答及 4B 问答。只用 API 时无需下载问答模型。文件在后台下载和校验，请等待页面提示完成。语音复核依赖基础转写。问答模型共用 CPU 和可选的 Vulkan 推理运行库。下载失败时可重新勾选，完整文件会先校验。
 
@@ -12,7 +12,7 @@
 
 ## 源码版安装与校验
 
-下载[带版本号的源码 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.6/InterviewCopilot-0.1.0-beta.6-source.zip) 和同名 `.sha256` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.6-source.zip -Algorithm SHA256`，核对结果与校验文件中的第一项一致，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
+下载[带版本号的源码 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.7/InterviewCopilot-0.1.0-beta.7-source.zip) 和同名 `.sha256` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.7-source.zip -Algorithm SHA256`，核对结果与校验文件中的第一项一致，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
 
 推荐在装有 Python 3.12 x64 的 Windows 电脑上双击 `install.bat`。如需保留控制台输出，在解压目录的终端运行以下命令。
 
@@ -69,6 +69,14 @@ $python = Join-Path $env:LOCALAPPDATA 'InterviewCopilot\venv\Scripts\python.exe'
 - **需要助手提问**时选「模拟面试」。先选择面试类型和岗位，再开始练习。
 - **先练按需回答**。选择识别出的题目，点「生成简答」。尤其留意数字、单位、缩写、否定词和相邻两题的边界。确认稳定后再考虑自动回答。
 - **练习追问**时，先口述或输入自己的具体回答，再问“为什么没选另一个方案”。若题目本身有歧义，重新补齐对象。不要把上一条模型建议当成本人的项目事实。
+
+### 为什么有时一个汉字会被听成英文字母
+
+基础模型锁定普通话。遇到中文技术词中夹着一个字母，应用会在本机按需读取同一份 SenseVoice 模型的逐帧分数。例如“串 Q 接收”中，只有“串”和后续语境能对齐，且“口”和字母在同一帧都位于前三、分差足够小时，才会重新选择“口”。这一步发生在问题识别和生成回答之前。声学重排沿用现有权重，首次触发时可能增加内存占用和延迟。
+
+可选的 Paraformer 能提供另一套声音候选。速度跟不上时，实时识别会优先保留原来的主模型终稿。孤立的字母、变量、型号以及明显缺失的首字都不宜靠上下文猜补。系统声音可能混入消息提示音，听不清的地方仍要在“修正问题”中核对。
+
+本机模型在部分技术简答中会检查内置参考的关键条件，例如校验能否检出错误、是否需要共同电压参考。显示“本机技术参考”时，内容来自内置说明，“依据”中可查看来源。普通模型回答仍可能有误，涉及实际接线、参数和项目经历时请复核。
 
 复核模型会增加处理开销，不保证每次修正都正确。排查延迟时，可在当前 PowerShell 中设置 `$env:INTERVIEW_ASR_SECOND_PASS = '0'` 后从该窗口启动，再与默认设置对比。
 

@@ -122,6 +122,12 @@ def _optional_models():
         _require(sample.getframerate() == 16000 and sample.getnchannels() == 1)
         pcm = np.frombuffer(sample.readframes(sample.getnframes()), dtype="<i2").astype(np.float32)
     _require("开放时间" in asr.recognize(pcm / 32768))
+    scores, tokens = asr._score_frames(pcm / 32768)
+    _require(scores.shape[1] == len(tokens) and np.isfinite(scores).all())
+    ids = scores.argmax(axis=1)
+    path = "".join(tokens[i] for n, i in enumerate(ids) if i and (not n or ids[n - 1] != i))
+    _require("开放时间" in path)
+    asr._sense_scores.cache_clear()
     provider = LocalProvider(cpu_only=True)
     try:
         answer = "".join(provider.stream("请用一句话说明什么是队列。"))

@@ -89,3 +89,7 @@
 !/tests/test_general_followup.py
 !/tests/test_coding_prompt.py
 !/tests/test_transport_scope.py
+!/tests/test_mixed_acoustic.py
+!/tests/test_turn_flow.py
+!/tests/test_technical_concepts.py
+!/tests/test_ctc_decode.py

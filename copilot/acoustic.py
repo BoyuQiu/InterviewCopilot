@@ -94,9 +94,58 @@ class Hypotheses(str):
     """str 本身始终是主模型原文。只有终稿规范化时才按当场词表重排。"""
 
 
+def _mixed_slot(text):
+    """只复核单个字母恰好占据已知中文术语末字的终稿。"""
+    match = re.fullmatch(r"([一-鿿]+) *([A-Za-z]) *([一-鿿]{3,})", text)
+    if not match:
+        return None
+    head, letter, tail = match.groups()
+    # 字母作变量、物理量、信号名或通道名时不得补词；多字母缩写根本不进入此路径。
+    if re.match(r"值|因数|因子|通道|分量|轴|参数|变量|信号|端|脚|输入|输出|矩阵|格式|函数|系数|位|接口|线", tail):
+        return None
+    words = {word for cue, group in _LEXICON if cue.search(tail[:10]) for word in group
+             if len(word) >= 2 and head.endswith(word[:-1]) and not _PROTECTED.search(word)}
+    if len(words) != 1:
+        return None
+    return head, letter.lower(), tail, words.pop()
+
+
+def _mixed_choice(slot, best, choices):
+    """两模型只在该词局部对齐。相差一帧字符时允许词外错位，绝不拷贝副模型的其他字。"""
+    head, letter, tail, word = slot
+    prefix = head[:len(head) - len(word) + 1]
+    anchor = prefix[-2:]
+    positions = [i for i in range(max(0, len(prefix) - 1), len(prefix) + 2)
+                 if i >= len(anchor) and best[i-len(anchor):i] == anchor
+                 and best[i+len(word):i+len(word)+3] == tail[:3]]
+    if len(positions) != 1:
+        return None
+    rows = choices[positions[0]:positions[0]+len(word)]
+    # 主模型已听到的汉字在副模型也要有支持；末位的字母与目标汉字必须同在前两位。
+    if any(row.get(char, (99, 99))[0] >= 4 or row.get(char, (99, 99))[1] > 2.5
+           for row, char in zip(rows[:-1], word[:-1])):
+        return None
+    for char in (word[-1], letter):
+        rank, gap = rows[-1].get(char, (99, 99))
+        if rank > 1 or gap > 4.0:
+            return None
+    return prefix + word + tail
+
+
 def review(text, pcm):
-    if not isinstance(pcm, FinalPCM) or not re.fullmatch(r"[一-鿿]{3,90}", text):
+    if not isinstance(pcm, FinalPCM) or not 3 <= len(text) <= 90:
         return text
+    slot = None
+    compact = text
+    if not re.fullmatch(r"[一-鿿]+", text):
+        slot = _mixed_slot(text)
+        if slot is None:
+            # 一处字母变量不应屏蔽句中其他汉字。仅在有明确工程语境且
+            # 字母被两侧汉字包围时复核汉字，变量和空格保留原样。
+            if not (re.fullmatch(r"[一-鿿]+ *[a-zA-Z] *[一-鿿]+", text)
+                    and re.search(r"电路|振荡|滤波|信号处理|处理器|数字逻辑", text)):
+                return text
+            compact = text.replace(" ", "")
     try:
         model = decoder()
         if model is None:
@@ -110,10 +159,13 @@ def review(text, pcm):
         scores = logits[0, :int(lengths[0])]
         if len(scores) and scores[-1].argmax() == 2:  # </s>
             scores = scores[:-1]
-        if len(scores) not in (len(text), len(text) + int(extra)):
+        if slot:
+            if abs(len(scores) - len(text.replace(" ", ""))) > 1:
+                return text
+        elif len(scores) not in (len(compact), len(compact) + int(extra and compact == text)):
             return text
         best = "".join(symbols[idx] for idx in scores.argmax(axis=1))
-        if not re.fullmatch("[一-鿿]+", best) or len(best) != len(scores):
+        if len(best) != len(scores) or not re.fullmatch("[一-鿿A-Za-z]+" if slot or compact != text else "[一-鿿]+", best):
             return text
         result = Hypotheses(text)
         result.best = best
@@ -123,6 +175,18 @@ def review(text, pcm):
             top = top[np.argsort(-row[top])]
             result.alternatives.append({symbols[idx]: (i, float(row[top[0]] - row[idx]))
                                         for i, idx in enumerate(top)})
+        if compact != text:
+            j = next(i for i, ch in enumerate(compact) if ch.isascii())
+            if best[j].lower() != compact[j].lower() or any(c.isascii() for i, c in enumerate(best) if i != j):
+                return text
+            aligned = iter(zip(best, result.alternatives))
+            cells = [(" ", {}) if ch == " " else next(aligned) for ch in text]
+            result.best = "".join(c for c, _ in cells)
+            result.alternatives = [row for _, row in cells]
+        if slot:
+            result.mixed = _mixed_choice(slot, best, result.alternatives)
+            if not result.mixed:
+                return text
         return result
     except Exception:
         return text
@@ -132,7 +196,8 @@ def review(text, pcm):
 _ALGORITHM = re.compile(r"数据结构|数组|链表|哈希表|遍历|下标|排序|查找|排好.{0,4}(?:数据|元素|整数|数列)")
 _SQL = re.compile(r"数据库|索引|主键|外键|查询|数据表|(?:每一?|某一?|多)列|表.{0,4}(?:写入|更新|插入|删除)")
 _DOMAIN = re.compile(
-    r"嵌入式|算法|电子|通信|硬件|电路|单片机|传感器|芯片|红外|信号处理|"
+    r"嵌入式|算法|电子|通信|硬件|电路|单片机|传感器|芯片|红外|信号处理|波特率|校验|接收线|"
+    r"定时器|按下|按键|按.{0,14}触发|滤掉|低通|高通|带通|总线|串行|任务调度|"
     r"数据结构|软件开发|计算机|编程|数组|排序|整数|数(?:字)?出现|有序表|串口|协议|寄存器|存储器|"
     r"收数据|发送数据|发数据|数据包|读写|板卡|板子|采样|断电|存储区|显示屏|"
     r"数据库|缓存|过期时间|响应时间|服务器|分布式|接口请求|并发量|吞吐量|"
@@ -143,6 +208,10 @@ _DOMAIN = re.compile(
 
 def topic(text):
     """只返回一个固定分类标记，避免保留原句、数字或名字。"""
+    if re.search("按键|按.{0,14}触发|消抖|去抖", text):
+        return "按键"
+    if re.search("串口|波特率|发送线|接收线|收发器", text):
+        return "通信"
     if re.search("线程|进程|并发|死锁|互斥|计数器|原子操作", text):
         return "并发"
     if _SQL.search(text):
@@ -157,7 +226,12 @@ def topic(text):
 _LEXICON = [
     (re.compile(cue), words.split()) for cue, words in (
         ("总线|数据|传输|信号|协议|时钟|脉冲|握手", "包头信号 包尾信号 帧头信号 帧尾信号 使能信号 复位信号 时钟信号 有效信号"),
-        ("串口|总线|接口|接收|发送|收数据|发数据|通信", "串口 波特率 帧头 帧尾 校验位 起始位 停止位 缓冲区 中断"),
+        ("串口|总线|接口|接收|发送|收数据|发数据|通信|波特率|校验|串行", "串口 端口 波特率 帧头 帧尾 校验位 起始位 停止位 缓冲区 中断 奇偶校验"),
+        ("引脚|板子|通信|接收线|发送线|电压|电平", "接收线 发送线 时钟线 信号线 地电位 上拉电阻 下拉电阻"),
+        ("电路|带宽|频率|振荡|滤波|电容|电感", "谐振 谐振频率 中心频率 品质因数 放大器 截止频率"),
+        ("采样|通带|滤波|滤掉|频率|低通|高通|带通", "低通滤波器 高通滤波器 带通滤波器 混叠 高频 低频 采样率"),
+        ("触发|中断|消抖|去抖|按下|松开|引脚", "按键 触点 抖动 边沿 上升沿 下降沿"),
+        ("任务|看门狗|定时器|调度|处理器|按键", "中断 优先级 互斥锁 信号量 看门狗 定时器"),
         ("缓冲|队列|环形|读写|指针|内存", "缓冲区 指针 下标 读指针 写指针 容量 溢出"),
         ("接口|请求|并发|服务|缓存|查询|过期|失效", "数据库 缓存 一致性 响应时间 失效时间 过期时间 吞吐量 命中率"),
         ("过期时间|超时时间|时长|周期|间隔", "调短 调长"),
@@ -183,6 +257,9 @@ def select(text, domain="", protected=(), recent=""):
     if not isinstance(text, Hypotheses):
         return text
     raw, other, choices = str(text), text.best, text.alternatives
+    if getattr(text, "mixed", None):
+        normalized = raw.replace(" ", "").lower()
+        return raw if any(key.lower() in normalized for key in protected) else text.mixed
     # 离线 WAV 可回看同一文件附近的分类。只用于限制候选词表，不读取或补写邻句内容。
     if not recent:
         recent = getattr(text, "nearby_topic", "")
@@ -206,15 +283,23 @@ def select(text, domain="", protected=(), recent=""):
             for start in range(len(raw) - len(word) + 1):
                 end = start + len(word)
                 heard = raw[start:end]
-                if _PROTECTED.search(heard + other[start:end]):
+                if any(ch.isascii() for ch in heard) or _PROTECTED.search(heard + other[start:end]):
                     continue
                 local = cue.search(raw[max(0, start - 16):end + 16]) or cue.search(recent)
                 # 时间调节的方向不能靠词表猜，要求第二模型逐字给出，且不能反转原意。
+                if word in {"高频", "低频", "低通滤波器", "高通滤波器", "带通滤波器"} and heard[0] != word[0]:
+                    continue
+                if word == "窗口" and not local:
+                    continue
+                if word == "端口" and (not local or other[start:end] != word or heard[-1] != "口"):
+                    continue
                 if word in ("调短", "调长") and (
                         not local or word != other[start:end] or heard[-1] != word[-1]):
                     continue
                 if word == "频繁" and (not local or not re.search(
                         r"(?:读写|写入|更新|请求|访问|调用|插入|删除|切换|查询|操作)(?:非常|很|比较|太|过于|更|特别)?$", raw[:start])):
+                    continue
+                if word == "按键" and (not local or re.search("司法|法院|诉讼|警方|犯罪|刑事|审理|侦查|判决|立案", raw)):
                     continue
                 if not local and heard == other[start:end]:
                     continue

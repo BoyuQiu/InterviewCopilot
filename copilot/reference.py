@@ -41,7 +41,181 @@ STREAM_TOPIC = re.compile(r"串口|异步串行|UART|字节流|数据帧|帧头|
 STREAM_DETAIL = re.compile(r"半包|半帧|残帧|分帧|拆帧|拆包|粘包|转义|定界|重同步")
 PLL_MATH = re.compile(r"公式|计算|怎么算|如何算|怎么求|如何求|推导|倍频|分频|频率关系|频率.{0,10}关系|表达式")
 
+
+# 各小节按“对象、当前知识点、可省略对象时的具体线索”匹配。
+# 问题范围可能还含前几轮，不能仅因上文出现过某个接口就复述它的全部资料。
+_UART = r"(?<![a-z])US?ART(?![a-z])|串口|异步串行|串行口|串行异步|USB\s*转\s*TTL"
+_PARITY = (r"奇偶校验|奇校验|偶校验|奇偶位|parity bit|"
+           rf"(?:{_UART}).{{0,16}}校验位|校验位.{{0,16}}(?:{_UART})")
+_PRINT = r"调试输出|打印|日志|printf|printk"
+_RTOS = r"(?<![a-z])(?:Free)?RTOS(?![a-z])|实时操作系统|抢占式调度"
+_INVERSION = r"优先级(?:反转|翻转|倒置|反置|继承)|priority (?:inversion|inheritance)"
+_WDT = (r"看门狗|(?<![a-z])(?:[TIW]?WDT|[IW]WDG|watchdog)(?![a-z])|"
+        r"(?:中断|任务|定时器|单片机).{0,12}喂狗|喂狗.{0,12}(?:中断|任务|定时器|单片机)")
+_ADC = r"(?<![a-z])ADC(?![a-z])|模数转换|模数采样|模拟信号|采样定理|奈奎斯特|抗混叠"
+_BUTTON = r"按键|按钮|触点|机械开关|按下.{0,4}(?:松开|释放)"
+_BOUNCE = r"消抖|去抖|防抖|抖动|弹跳|毛刺|连击|误触发|重复触发|触发.{0,4}次|按一次.{0,6}(?:次|多|重复)"
+_HARDWARE = r"硬件|施密特|(?<![a-z])RC(?![a-z])|消抖电路"
+_BJT = r"三极管|双极型晶体管|(?<![a-z])(?:BJT|NPN|PNP)(?![a-z])"
+_MOS = r"(?<![a-z])(?:[NP]?MOS\s*(?:FET|管)|[NP]MOS)(?![a-z])|绝缘栅场效应管"
+_ADI = "https://www.analog.com/"
+_ESP = "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/"
+_TRANSISTOR = ("https://toshiba.semicon-storage.com/eu/semiconductor/knowledge/faq/"
+               "mosfet_common/what-is-a-transistor.html")
+_OTHER_SUBJECT = re.compile(
+    r"(?<![a-z])(?:I[2²I]C|SPI|RS[- ]?(?:232|422|485)|CAN|USB|Ethernet|TCP|UDP|HTTP[S]?|"
+    r"Linux|Windows|Android|Redis|SQL)(?![a-z])|以太网|网络协议|心跳包|相机|摄像头", re.I)
+
+_CONCEPTS = (
+    (r"谐振|品质因数|品质因素|Q\s*值", r"谐振|品质因数|电路|滤波|频率|带宽", r"带宽|通带|越高|越低|选择性",
+     "谐振与品质因数", "https://www.analog.com/en/resources/glossary/q-factor.html",
+     "Q 是品质因数，反映谐振的尖锐程度。以二阶带通电路为例，Q 等于中心频率除以 3 dB 带宽。中心频率相同时，Q 越高，带宽越窄。"),
+    (r"串口|串行|通信|UART", r"地电位|地环路|隔离", r"地电位|地环路|隔离",
+     "通信隔离", "https://www.analog.com/en/resources/analog-dialogue/articles/digital-isolators-protect-rs232-bus.html",
+     "地电位差大时直接共地可能引入环流。可采用信号隔离并为隔离侧提供独立电源，核对隔离耐压和接口额定范围。"),
+    (r"两把锁|多个锁|多把锁|锁顺序|锁序|死锁|持锁|拿锁|加锁", r"顺序|卡|互相|阻塞|等待|死锁|超时", r"顺序|不放|释放|超时|一直等",
+     "锁顺序与等待", "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS",
+     "两个执行单元各持一把锁再等对方的锁，就会循环等待。所有路径都按同一全局顺序拿锁，可避免这类死锁。"
+     "若持锁者迟迟不释放，仍会阻塞，应缩短临界区，检查异常路径是否释放锁，设定超时并安全回退。"),
+    (r"数据库|事务|转账|扣款", r"原子性|提交失败|回滚|转账|扣款", r"回滚|原子性|部分成功",
+     "事务原子性", "https://www.postgresql.org/docs/current/tutorial-transactions.html",
+     "同一数据库里把扣款和入账放在同一个事务，检查余额和两次更新的影响行数。全成功才提交，否则整体回滚。跨服务时不能只依赖单库事务。"),
+    (r"网站|服务端|服务器|接口|限流|过载|流量", r"压垮|打满|过载|洪峰|突发|限流|流量|保护|削峰|涌入", r"限流|超额|超过|拥塞|拒绝|降级",
+     "服务过载保护", "https://sre.google/sre-book/handling-overload/",
+     "先按压测容量限制并发，入口按调用方限流，给核心请求预留资源。队列必须有界，超额请求尽早拒绝或降级，客户端退避重试，防止重试放大过载。"),
+    (r"请求|提交|转账|扣款|订单|网站|接口", r"幂等|重复提交|重复请求|重复扣|重试|反复点|多次点击", r"幂等|重复|重试|反复点|连点",
+     "幂等请求", "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_prevent_interaction_failure_idempotent.html",
+     "为同一次业务操作生成唯一幂等键，重试沿用同一键。服务端用唯一约束原子去重，记录处理状态和结果。已完成则返回原结果，同键不同参数应拒绝。"),
+    (r"数字滤波|软件滤波|软件.{0,5}(?:滤掉|滤除|过滤)", r"高频|低通|带外|采样", r"软件滤除|软件滤掉",
+     "数字滤波的条件", _ADI+"media/en/training-seminars/tutorials/mt-002.pdf",
+     "如果采样时还没有混叠，可以在数字域滤掉带外高频。但已经折叠到目标频带的干扰无法靠事后滤波分离，必须在采样前限制输入带宽。"),
+    (_UART, r"接线|连线|接法|接收线|发送线|几根线|几条线|怎么接|如何接|怎么连|电平|地线|共地|接地|GND|TXD?.{0,6}RX|RXD?.{0,6}TX",
+     r"共地|接地|地线|GND|TXD?.{0,6}RX|RXD?.{0,6}TX|电平.{0,6}兼容",
+     "单端 UART 接线", "https://www.raspberrypi.com/documentation/microcontrollers/debug-probe.html",
+     "非隔离、单端逻辑电平 UART 通常交叉连接 TX 和 RX，并连接 GND 作为共同电压参考。"
+     "接线前核对双方 IO 电平和耐压，不兼容时需电平转换。"),
+    (_UART + r"|波特率", r"乱码|帧错误|错帧|采样偏|波特率.{0,12}(?:误差|不匹配|不一致|不相同|不同|不一样|偏差|容差|偏快|偏慢|偏移|对不上)|"
+     r"(?:时钟|频率|收发速率).{0,6}(?:精度|误差|不同|偏差)",
+     r"乱码|帧错误|错帧|位周期|时钟偏差|波特率|采样偏|只差|差一点|收到正确|两(?:端|边).{0,6}(?:速度|速率|快慢)",
+     "UART 时钟偏差", _ADI+"en/resources/technical-articles/determining-clock-accuracy-requirements-for-uart-communications.html",
+     "UART 在起始位重新对时。收发波特率不一致时，一帧内采样点逐位偏移，偏得太多会读错数据或停止位。"
+     "先核对帧格式，再测位宽与实际波特率。允许误差取决于帧长和接收器。"),
+    (_PARITY, _PARITY,
+     r"翻转|位错|错.{0,4}位|漏检|纠错|检错|偶数|奇数",
+     "奇偶校验", _MICROCHIP+"GUID-09746E70-A26B-4669-B803-2A1D0E0F7E70-en-US-19/GUID-0E513134-A72C-4F19-A8EA-7558C1FE7357.html",
+     "数据位连同校验位一起数，偶校验让 1 的总数为偶数，奇校验让它为奇数。"
+     "同组内有奇数位翻转就能检出，偶数位翻转会漏检。单个校验位不能定位或纠正错误。"),
+    (_PRINT, _UART + r"|中断|实时性|实时任务|控制周期|实时系统|单片机|RTOS|嵌入式|ISR|MCU",
+     r"实时性|中断里|控制周期|缓冲区满|异步输出|打印太多",
+     "实时任务与调试输出", "https://docs.zephyrproject.org/latest/services/logging/index.html",
+     "同步打印会把格式化和等待输出的时间算进任务耗时，可能扰乱实时性。"
+     "关键路径只记录时间戳和必要参数，让后台任务格式化并输出。队列满时按策略丢弃并计数，实测最坏延迟。"),
+    (_RTOS, r"调度|就绪|时间片|抢占|优先级|饿死|得不到执行|一直运行|一直跑",
+     r"时间片|抢占|同优先级|就绪|任务.{0,6}饿死",
+     "FreeRTOS 单核调度", "https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/01-Tasks-and-co-routines/04-Task-scheduling",
+     "单核 FreeRTOS 开启抢占时，最高优先级的就绪任务先运行。开启时间片后，同优先级的就绪任务可按节拍轮转。"
+     "持续就绪的高优先级任务会饿死低优先级任务，等待事件时应阻塞。"),
+    (_INVERSION + r"|互斥量|互斥锁|mutex|低优先级.{0,8}(?:持|占|拿|锁)",
+     _INVERSION + r"|二值信号量|持锁|高优先级.{0,10}(?:等|阻塞|被卡)|中优先级|临时提|继承优先级",
+     r"二值信号量|中优先级|持锁者|临时提|继承优先级",
+     "优先级反转与继承", "https://github.com/FreeRTOS/FreeRTOS-Kernel-Book/blob/main/ch08.md",
+     "低优先级任务持锁，高优先级任务等锁，中优先级任务又抢占持锁者，导致高优先级任务被间接拖延。"
+     "FreeRTOS 互斥量可临时提高持锁者优先级以缓解反转。二值信号量没有这种继承机制。"),
+    (_WDT, r"任务|超时|心跳|卡死|死循环|喂狗|喂看门狗|复位|中断|原理|什么是|是什么|什么用|监控|检测|存活|如何喂|怎么喂",
+     r"心跳|喂狗|任务.{0,6}(?:卡死|存活|超时)|中断.{0,8}喂",
+     "任务看门狗", _ESP+"system/wdts.html",
+     "看门狗在未按期刷新时触发告警或复位。让每个关键任务在完成有效工作后报告进度，全部按期更新才喂狗。"
+     "定时中断无条件喂狗可能掩盖任务卡死，超时应覆盖正常最坏耗时和调度延迟。"),
+    (_ADC + r"|采样.{0,12}(?:混叠|信号带宽|最高频率)|(?:混叠|信号带宽|最高频率).{0,12}采样",
+     r"混叠|折叠|奈奎斯特|采样定理|采样频率|采样率|采样速率|信号带宽|最高频率|几倍|采样前.{0,4}滤波",
+     r"采样频率|采样率|混叠|信号带宽|模拟低通|数字滤波|采样后.{0,5}滤波",
+     "基带采样与抗混叠", _ADI+"media/en/training-seminars/tutorials/mt-002.pdf",
+     "普通基带采样时，采样率应高于目标最高频率的两倍，并给模拟低通滤波器留出过渡带。"
+     "在 ADC 采样前衰减带外分量。一旦混叠进目标频带，事后数字滤波无法区分重叠的分量。"),
+    (_ADC, r"采样时间|采样电容|采样周期数|采样保持|源阻抗|高阻|充电|建立时间|切换通道",
+     r"采样电容|源阻抗|采样时间|高阻源|切换通道",
+     "ADC 输入建立时间", "https://www.st.com/resource/en/application_note/an2834-how-to-optimize-the-adc-accuracy-in-the-stm32-mcus-stmicroelectronics.pdf",
+     "以 STM32 的采样保持电路为例，信号源阻抗越高，采样电容建立到目标电压越慢。"
+     "采样窗口太短会带来误差，可延长采样时间、降低源阻抗或加缓冲，再核对采样吞吐量。"),
+    (_BUTTON, _BOUNCE, r"软件(?:呢|去抖|消抖|实现|处理)|消抖|去抖|抖动|弹跳|重复触发|松开|按下|误触发",
+     "按键软件消抖", "https://docs.arduino.cc/built-in-examples/digital/Debounce",
+     "机械触点抖动会把一次按键变成多个边沿。周期读取引脚，电平变化就重新计时，稳定达到消抖时间后才更新状态。"
+     "仅在确认状态变化时上报一次，按下和松开都要处理。"),
+    (_BUTTON, _HARDWARE, _HARDWARE,
+     "按键硬件消抖", "https://www.ti.com/lit/ab/scea094/scea094.pdf",
+     "RC 网络平滑机械触点产生的短脉冲，施密特触发器用不同的上升和下降门限整形慢边沿。"
+     "按实测抖动时长和允许响应延迟选择时间常数。"),
+    (_BJT, r"工作|原理|驱动|限流|基极|集电极|开关|截止|饱和|放大|区别|不同|对比|怎么选|什么是",
+     r"基极|集电极|饱和压降",
+     "双极型三极管", _TRANSISTOR,
+     "NPN 和 PNP 三极管的偏置极性相反。以 NPN 低端开关为例，基极串电阻限流，截止时关断，驱动足够时饱和导通。"
+     "放大区集电极电流近似为基极电流乘以电流增益，饱和时还受负载限制。"),
+    (_MOS, r"工作|原理|驱动|栅极|导通|开关|阈值|场效应|区别|不同|对比|怎么选|什么是|VGS|RDS",
+     r"栅极|栅源|导通电阻|VGS|RDS",
+     "MOSFET 栅极驱动", "https://www.ti.com/lit/an/slva315/slva315.pdf",
+     "增强型 N 沟道 MOSFET 靠栅源电压控制导通。阈值电压只表示开始导电，选开关管要查实际驱动电压下的导通电阻。"
+     "栅极切换时仍需充放电电流。"),
+    (r"(?<![a-z])RC(?![a-z])|电阻.{0,4}电容|电容.{0,4}电阻",
+     r"低通|高通|截止频率|转折频率|带宽|滤波器", r"截止频率|转折频率",
+     "一阶 RC 滤波", _ADI+"media/en/training-seminars/design-handbooks/basic-linear-design/chapter8.pdf",
+     "理想信号源、输出近似空载时，串联电阻和电容，取电容两端电压为低通，取电阻两端电压为高通。"
+     "一阶截止频率 fc = 1/(2πRC)，此处幅值约为通带的 0.707 倍。"),
+)
+
+
+def _concept_notes(question, current):
+    # 精确的履历或实测数据仍由资料和原有个人事实检查决定。
+    if re.search(r"你(?:们|的|当时|实际|本人|自己|做过|用过)|简历|毕业设计|毕设|实习|项目里|项目中|实测|当时", current):
+        return []
+    matches = []
+    for subject, detail, follow, title, url, note in _CONCEPTS:
+        direct = bool(re.search(subject, current, re.I))
+        if direct:
+            if not re.search(detail, current, re.I):
+                continue
+        elif (current == question or not re.search(subject, question, re.I)
+              or not re.search(follow, current, re.I)):
+            continue
+        if subject.startswith(_UART) and re.search(r"RS[- ]?(?:232|422|485)|(?<![a-z])CAN(?![a-z])|差分", current, re.I):
+            continue
+        if subject == _BUTTON:
+            if re.search(r"网页|前端|浏览器|JavaScript|DOM|Vue|React|提交表单", current, re.I):
+                continue
+            if not re.search(_BOUNCE, current if direct else question):
+                continue
+            if detail == _BOUNCE and re.search(_HARDWARE, current, re.I) and "软件" not in current:
+                continue
+        # 继承与反转比常规调度更具体。
+        if subject == _RTOS and re.search(_INVERSION + r"|互斥|持锁", current, re.I):
+            continue
+        # 按本轮的具体关注点缩短资料。主问未给出的前提必须保留。
+        if title == "锁顺序与等待":
+            if re.search(r"顺序|锁序", current):
+                note = "只要所有路径按同一全局顺序拿锁，就能避免这类循环等待。但持锁时间过长仍会阻塞其他线程。"
+            elif re.search(r"不放|不释放|超时", current):
+                note = "持锁者迟迟不释放会持续阻塞等待者。检查异常路径能否释放锁，缩短临界区，等待方设定超时并安全回退。"
+        if title == "优先级反转与继承" and re.search("继承|inheritance", current, re.I):
+            note = ("高优先级任务等待互斥量时，持锁的低优先级任务临时继承更高的优先级，减少中优先级任务的抢占，"
+                    "让持锁者尽快执行完临界区并释放互斥量。FreeRTOS 的二值信号量没有这种继承机制。")
+        if title == "奇偶校验" and re.search("翻转|位错|漏检", current):
+            note = "同一校验组内偶数位翻转会漏检，因为 1 的数量奇偶性不变。奇数位翻转则能检出，但不能仅靠校验位定位错误。"
+        if title == "UART 时钟偏差" and not direct:
+            note = "偏差足够小时仍可能正确接收。UART 每帧用起始位重新对时，只要累积偏差没有让采样点越出有效区间就行。容限要按帧长和接收器核算。"
+        matches.append((direct, note, title, url))
+    if not matches:
+        return []
+    best = any(item[0] for item in matches)
+    return [item[1:] for item in matches if item[0] == best][:2]
+
+
 _TOPICS = (
+    (r"数据表|数据库|表中|表里|张表|SQL|主键|记录|行号函数|ROW_NUMBER",
+     r"重复|去重|每组|组内|分组|每一组|最新|第一条|并列",
+     "分组与窗口函数", "https://www.postgresql.org/docs/current/tutorial-window.html", (
+         (r"重复|去重", "先确定业务上哪些列相同才算重复。按这些列 GROUP BY，用 HAVING COUNT(*) > 1 筛出重复组，需要明细时再按分组键关联原表。"),
+         (r"最新|每组|每一组|组内|第一条|保留", "用 ROW_NUMBER() OVER (PARTITION BY 分组键 ORDER BY 时间 DESC, 唯一键 DESC) 编号，在外层只取行号为 1 的记录。"),
+         (r"并列|同一时间|时间.{0,6}(?:一样|相同|重复)|相同时间", "时间相同要先约定取舍规则。只留一条可追加唯一键作为第二排序条件，保证结果稳定。要保留全部并列第一就仅按时间用 RANK()，筛出排名 1。"),
+     )),
     (r"PLL|锁相环", PLL_MATH,
      "PLL 频率合成", "https://docs.amd.com/v/u/en-US/ug472_7Series_Clocking", (
          (r".", "以带输入分频 D、反馈倍频 M 和输出分频 O 的 PLL 为例，锁定时 fVCO = fin × M / D，"
@@ -140,6 +314,16 @@ def _possible_short_read(text):
 
 
 def technical_notes(question, focus=""):
+    # 省略主语的追问可以借上题，点名其他接口或系统时只查当前题。
+    if (focus and question != focus and _OTHER_SUBJECT.search(focus)
+            and not re.search(r"相比|对比|比起|区别|差别|异同|和它|与它", focus)
+            and any(re.search(section[0], question, re.I) for section in _CONCEPTS)):
+        question = focus
+    concepts = _concept_notes(question, focus or question)
+    if concepts:
+        text = "\n".join(note for note, _, _ in concepts)
+        refs = "\n".join(f"内置技术参考 · {title}\n{note}\n{url}" for note, title, url in concepts)
+        return text, refs
     terms = set(re.findall(r"(?<![A-Za-z])(?:UART|SPI|DMA)(?![A-Za-z])", question.upper()))
     if re.search(r"(?<![a-z0-9])RS[ -]?485(?![0-9])", question, re.I):
         terms.add("RS-485")

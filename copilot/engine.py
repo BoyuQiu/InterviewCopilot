@@ -187,6 +187,49 @@ def _is_info_statement(text):
     return bool(_INFO_STATEMENT.search(text))
 
 
+_SWITCH = (r"(?:换(?:一)?个(?:话题|问题|方向)|下一(?:个问题|道题)|另(?:外)?一个(?:问题|话题)|"
+           r"再问一(?:个|道)|再聊聊|换到|说回|回到)")
+_CHANGE_TOPIC = re.compile(r"^(?:好[的了]?|嗯|那|我们|咱们|现在|接下来|[，,\s])*" + _SWITCH)
+_JOINED_SWITCH = re.compile(r"(?<=[吗呢？?。])(?=(?:我们|那|现在|接下来)?" + _SWITCH + r")")
+# 技术语境的附加线索不参与个人事实判断。只认完整对象或有明确搭配的动作。
+_TECH_CONTEXT = re.compile(
+    r"电路|电容|电阻|谐振|截止频率|通带|阻带|品质因数|锁相环|奇偶校验|比特|按键|消抖|去抖|交换机|路由器|"
+    r"日志|打印输出|异步写|幂等|回滚|重试机制|(?:扣款|转账).{0,22}(?:失败|成功|重复|超时)|"
+    r"锁顺序|锁定顺序|持锁|同步锁|读锁|写锁|(?:获取|持有|申请|等待|释放|拿).{0,5}锁|"
+    r"网络延迟|限流|熔断|降级策略|削峰|流量突增|令牌桶|负载均衡|(?:服务|服务器).{0,5}(?:过载|压垮|崩溃|宕机)|"
+    r"请求(?:超时|耗时|重试|失败)|重复(?:的)?(?:数据|记录|请求|提交)|(?:数据|记录)(?:去重|重复)|"
+    r"分组统计|(?:表中|表里|每组).{0,12}(?:记录|重复|字段|查询)|"
+    r"(?:多个|几个|各个|不同)任务.{0,18}(?:周期|超时|运行|调度|存活|执行)|"
+    r"字典|散列|众数|二叉堆|图遍历|时间复杂度|空间复杂度|指令流水|页表|缓存行|"
+    r"(?:低|高|带)通滤波|异步(?:收发|读写|日志)|数据一致性|信号带宽|(?:发送|接收)端")
+_CONTEXTUAL_QUESTION = re.compile(
+    r"^(?:那(?:么)?|然后|这样|此时|这时|现在|但(?:是)?|[，,\s])*(?:"
+    r"(?:还|仍然?|又|就|也)(?:能|会|要|需要|可以|有|得|必须)|"
+    r"(?:它|这(?:个|种|次|些)|原来|之前|两边|两者|其中|同一|每(?:一)?组|剩下|剩余|后面|前面|"
+    r"超[过出].{0,6}(?:限制|阈值|限额|上限|请求|容量|负荷|负载)).{0,20}(?:怎么|如何|为什么|还|会|能)|"
+    r"(?:如果|要是|假设|假如|改用|改成|换成|只用|遇到).{1,36}(?:怎么办|怎么改|如何处理|会怎样|又把|还能|会不会|是否|呢[？?。]?$))")
+_ALTERNATE_METHOD = re.compile(
+    r"^(?:那(?:么)?|这样|接着|如果|要是|改为)[，,\s]*(?:我们|我|你)?"
+    r"(?=.{0,42}(?:能不能|能否|可不可以|是否|行吗|可以吗|行不行|可行|能行|代替|替代))"
+    r"(?:能不能|能否|可不可以|是否可以)?(?:在|把|先|再|就|直接|只|后面|前面|最后|[，,\s])*"
+    r"(?:用|放在|放到|移到|加上|加个|改成|改用|换成|换用|采用|通过|换到)")
+
+
+def _technical_subject(text):
+    return bool(TECH.search(text) or _TECH_CONTEXT.search(text))
+
+
+def _new_subject(prefix, text):
+    """新问法紧接一个明确主语，不允许把旧的短语拼在前面。"""
+    if re.search(r"自我介绍|介绍(?:一下)?你自己|你的简历|你的项目|你在.{0,10}(?:实习|毕业设计|项目)|求职|家庭", text):
+        return True
+    match = re.match(r"^(?:那|那么)?(?:请问|请介绍|为什么|为何|什么叫|什么是|如何使用|怎么实现)?\s*", text)
+    tail = text[match.end():]
+    entity = TECH.match(tail) or _TECH_CONTEXT.match(tail)
+    return bool(entity and entity.group().lower() not in prefix.lower()
+                and re.search(r"为什么|有何|有什么|如何|怎么|是否|需要|是什么|什么叫|原理|请介绍", text))
+
+
 def _stream_followup(text):
     return (STREAM_DETAIL.search(text) and not STREAM_TOPIC.search(text)
             and not TECH.search(text)
@@ -332,6 +375,21 @@ def question_scope(session, index):
 
     turns = session.turns
 
+    def boundary(i):
+        # “换个话题”可能独占一个没有生成问题的语音片段。
+        if _CHANGE_TOPIC.search(turns[i]["q"]):
+            return True
+        rows = turns[i].get("transcript_rows") or []
+        if not i or not rows:
+            return False
+        prev = turns[i-1].get("transcript_rows") or []
+        if (prev and rows[0] == prev[-1] and rows[0] < len(session.transcript)
+                and _JOINED_SWITCH.search(session.transcript[rows[0]].get("text", ""))):
+            return True
+        start = max(rows[0]-3, prev[-1]+1 if prev else 0)
+        return any(r.get("who") == "system" and _CHANGE_TOPIC.search(r.get("text", ""))
+                   for r in session.transcript[start:rows[0]+1])
+
     def compute(i, previous_personal):
         q = spoken_question(session, i)
         explicit = re.search(r"(?:你的|您的|第[一二三四五两0-9]+个)项目|这个项目是|项目.{0,8}(?:实际用过|本人负责)|实习.{0,12}(?:工作|负责|做了)|(?:有学过|熟悉过|实际用过).{0,6}[吗么]|接触过.{0,6}工具|你.{0,15}做了哪些工作", q) and not re.search(r"假设|假如|如果", q)
@@ -354,12 +412,33 @@ def question_scope(session, index):
             recent = " ".join(t["q"] for t in turns[max(0,i-8):i])
             if re.search(r"verilog|V\s*R\s*LOG|\bS\s*V\b|function.{0,10}task",recent,re.I):
                 return q+" Verilog 阻塞赋值与非阻塞赋值", False, False
-        if i <= 0 or not is_followup(q):
+        if i <= 0 or boundary(i):
             return q, False, personal
         previous = spoken_question(session, i-1)
+        last_scope = cache[i-1][5][0]
+        linked = is_followup(q)
+        if not personal and not previous_personal and not soft_personal(q):
+            # 省略主语的条件追问承接已判定的技术链。新出现的独立对象不借用旧题。
+            shared = any(m.group().lower() in last_scope.lower()
+                         for p in (TECH, _TECH_CONTEXT) for m in p.finditer(q))
+            if (_technical_subject(last_scope) and not STREAM_DETAIL.search(q)
+                    and ((_CONTEXTUAL_QUESTION.search(q) and (shared or not _technical_subject(q)))
+                         or re.match(r"^(?:那|这样|这时|此时)?(?:还|仍然?)(?:能|会|需要|可以|必须)", q)
+                         or _ALTERNATE_METHOD.search(q)
+                         or re.search(r"^(?:那)?(?:它|他|这个参数|该值).{0,12}越", q)
+                         or re.search(r"(?:这个|上述|刚才的)(?:问题|现象|情况)", q))):
+                linked = True
+            subject = re.sub(r"^那(?:么)?[，,\s]*", "", q)
+            if (linked and not _ALTERNATE_METHOD.search(q) and _ELLIPTICAL.fullmatch(q.strip("？?。 "))
+                    and (TECH.match(subject) or _TECH_CONTEXT.match(subject))
+                    and not re.search(r"一次|两次|几次|翻转|比特|字节|同时|变成|多了|少了|增加|减少|上升|下降", q)
+                    and not re.search(r"换成|改用|换用|如果|相对|相比|还是|或者|改成|只用", q)
+                    and not shared):
+                return q, False, False
+        if not linked:
+            return q, False, personal
         if _stream_followup(q) and not personal:
             # 优先继承上一题的有效技术上下文。本人作答只取主题词，不读 AI 回复。
-            last_scope = cache[i-1][5][0]
             cue = STREAM_TOPIC.search(last_scope) or STREAM_TOPIC.search(turns[i-1].get("answer", "")[-480:])
             if not cue:
                 return q, False, False
@@ -393,24 +472,13 @@ def question_scope(session, index):
             else:
                 return q, False, personal
         query=q+" "+previous[:150]
-        if not personal and not previous_personal:
-            for pos in range(i-1,0,-1):
-                current=turns[pos]["q"]
-                if not is_followup(current):
-                    break
-                anchor=turns[pos-1]["q"]
-                if _fact_request(anchor, turns[pos-1]):
-                    break
-                if not is_followup(anchor):
-                    query+=" "+anchor[:150]
-                    break
-                # “换成 SPI 呢”既是追问又带出了新主题，保留它并继续回溯原始锚点。
-                if TECH.search(anchor) and anchor[:150] not in query and len(query)<900:
-                    query+=" "+anchor[:150]
+        if not personal and not previous_personal and cache[i-1][5][1]:
+            # 只继承已解析的同一追问链，避免回溯时越过换题边界。
+            query=q+" "+last_scope[:450]
         return query, True, personal or previous_personal
 
     def source_key(i):
-        origin = turns[i].get("origin")
+        origin = (turns[i].get("origin"), boundary(i))
         if i and STREAM_DETAIL.search(turns[i]["q"]):
             # 麦克风终稿或手工修订可能晚于提问，缓存仅保留技术词。
             cue = STREAM_TOPIC.search(turns[i-1].get("answer", "")[-480:])
@@ -566,7 +634,7 @@ def automatic_answer_deferred_reason(session, index, local_only=True):
         return "具体时钟树/PLL 输入输出关系需核对原理图或约束，暂不由本地模型推断"
     if personal and re.search(r"(?:I\s*P\s*核?|IP核?|自研|自己写|手写).{0,16}(?:还是|或者).{0,16}(?:自研|自己写|手写|I\s*P|IP核?)|(?:还是|或者).{0,10}(?:自己写|自研|手写).{0,10}(?:I\s*P|IP|逻辑)", q, re.I):
         return "IP 核与自研逻辑的具体边界需核对工程源码，暂不由本地模型推断"
-    technical = bool(TECH.search(scope) or re.search(r"(?:什么是|什么叫|解释一下|简述)\s*[^，。？！?]{2,32}[？?。]?$|[A-Za-z][A-Za-z0-9+#.-]+.{0,16}(?:区别|选哪个|怎么选|原理)", q))
+    technical = bool(_technical_subject(scope) or re.search(r"(?:什么是|什么叫|解释一下|简述)\s*[^，。？！?]{2,32}[？?。]?$|[A-Za-z][A-Za-z0-9+#.-]+.{0,16}(?:区别|选哪个|怎么选|原理)", q))
     if not technical and not personal:
         # 命中内置参考的主题及知识点，就无需再向 TECH 逐个重复登记同义词。
         technical = bool(technical_notes(scope, focus=q)[0])
@@ -592,6 +660,13 @@ _OBSERVATION = re.compile(
 _DIAGNOSTIC_PROMPT = re.compile(
     r"^(?:那|你|您|这|要|该|会|应该|请问|具体|可以|觉得|认为|这种情况|[，, ])*"
     r"(?:(?:怎么|如何|怎样)(?:去|来)?(?:处理|分析|排查|解决|定位|解释|验证|判断|证明)|为什么.*(?:还|却)|什么原因|(?:可能的)?原因)")
+
+# 允许技术前提与疑问谓语分成两段。只有第二段提供问法才提交。
+_PROPOSAL_END = re.compile(r"^(?:那|这样|这么做|这样做|这样子)?(?:行不行|可不可以|能不能|好不好|可以吗|够不够|行吗|可行吗)[？?。.！!]*$")
+_PREDICATE_START = re.compile(
+    r"^(?:那(?:么)?|这时|此时|这样|它|这|就|还|又|都|会|能|要|又是|是|应该|你|您|觉得|[，,\s])*"
+    r"(?:为什么|为何|为啥|有(?:什么|哪些|没有)|会不会|能否|是否|怎么|怎样|如何|什么|哪个|哪种|多大|多少|"
+    r"导致|发生|出现|看到|影响|带来|变成|造成|需要|算不算|可不可以|还会|能不能)")
 
 
 _LIST_ITEM = re.compile(r"[一二两三四五六七八九十\d]+(?:个|项|种|点|条)(?:优点|缺点|优劣势|优势|劣势|不足|长处|短处|问题|原因|建议|例子|方面|要点|影响|改进点|点|因素)?[。？?]*$")
@@ -657,6 +732,8 @@ class Detector:
         self.hotwords = hotwords or ""
 
     def candidate(self, text, now=None):
+        if self.pending_kind == "premise" and text.strip():
+            self._clear_pending()
         if len(re.sub(r"[\W嗯啊呃]", "", text)) > 3:
             self.list_head = ""
             self.briefing_at = float("-inf")
@@ -756,17 +833,36 @@ class Detector:
 
     def _join_clauses(self, text, now):
         """VAD 句界不等于问句边界。只在同一说话人的短时间窗口内续接。"""
+        if self.pending_kind == "premise":
+            prefix = self.pending
+            self._clear_pending()
+            if (0 <= now-self.at <= 6 and not _CONTROL.search(text)
+                    and not (_CHANGE_TOPIC.search(text) or requires_profile(text) or soft_personal(text))):
+                if _PROPOSAL_END.fullmatch(text):
+                    return prefix + "，" + text.rstrip("？?。.！!") + "？"
+                paired = bool(re.match(r"^(?:发送端|接收端|对端|另一端|另一边|另一方)",text)
+                              and re.search(r"收发|发送|接收|传输|通信|通讯|波特率|串口|网络|链路",prefix))
+                comparison = (("越" in prefix and re.search(r"会|越|变化|影响", text))
+                              or (re.match(r"^(?:和|与|跟|相比|相对)", text)
+                                  and re.search(r"区别|不同|差异|怎么选|如何选|相比", text)))
+                if ((paired or comparison or (_PREDICATE_START.search(text) and not _new_subject(prefix,text)))
+                        and CUE.search(text) and not re.match(r"^(?:那)?(?:什么是|什么叫|如何使用|怎么实现)",text)):
+                    return prefix + "，" + text
         kind = self.pending_kind
         active = kind in ("project_intro", "clause", "unfinished")
         ttl = 8 if kind == 'clause' else 12
         if active and (not 0 <= now-self.at <= ttl or now-self.clause_start > 32
                        or re.search(r"新问题|下一个|另外|换到|换个|说回|回到|不说|不谈|^(?:请问)?什么是|薪资|加班|家庭|求职|到岗", text)
+                       or (kind == "clause" and _new_subject(self.pending, text) and
+                           (requires_profile(text) or re.search(r"为什么|什么是|请介绍|自我介绍", text)))
                        or _CONTROL.search(text)):
             self._clear_pending()
             active = False
         if active and re.fullmatch(r"[嗯啊呃哦，。,. ]+", text):
             return ""
         stem = text.strip("。？?，, .")
+        if active and _PROPOSAL_END.fullmatch(text) and _technical_subject(self.pending):
+            text = stem + "？"
         pivot = re.fullmatch(
             r"(?:[那好嗯啊，, ]|我们|咱们|现在|接着|然后|下面|就)*(?:先看|再看|看|看下|看一下|说回|回到|换到|聊回|再说说|转到|说到|先聊聊?|说一下)"
             r"[^。？?]{0,32}(?:项目|终端|系统|毕设|毕业设计|课设|课程设计|实习|比赛|论文|开发板|模块|平台|产品|"
@@ -811,6 +907,20 @@ class Detector:
                 self.clause_start = now
             self._hold(stem, "unfinished" if unfinished else "clause", now)
             return ""
+        # 同一人短暂停顿时，只保留客观条件、技术名词短语或正在比较的变量。
+        # 不从回答中猜新名词，不把招聘介绍和闲聊当条件。
+        if (not self.pending and 2 <= len(stem) <= 64 and not CUE.search(text) and not _ALTERNATIVE.search(stem)
+                and not (_ASSERTION.search(stem) or _CONTROL.search(stem) or _STATEMENT.search(text)
+                         or requires_profile(stem) or soft_personal(stem) or _TRAILING_HOLD.search(text))
+                and not re.search(r"项目|实习|简历|公司|面试|岗位|毕业设计|了解|熟悉|接触过|我叫", stem)):
+            technical = _technical_subject(stem)
+            related = self.recent and 0 <= now-self.recent[-1][0] <= 15 and _technical_subject(self.recent[-1][1])
+            if ((technical and (len(stem) <= 14 or re.search(
+                    r"不一致|不一样|相同|相差|过大|过小|高于|低于|超时|丢失|成功|失败|重复|溢出|异常|"
+                    r"变[大小快慢高低]|只[能用有]|使用|采用|改用|改成|换成|直接用|先用|再用", stem)))
+                    or (related and re.search(r"^(?:那|如果)?(?:它|他|这个|该值|数值|频率|速度).{0,5}越[高低大小快慢长短]", stem))):
+                self._hold(stem, "premise", now)
+                return ""
         return text
 
     def _join_predicate(self, text, now):
@@ -861,7 +971,8 @@ class Detector:
                 head = sentence[start:split.start()].strip()
                 if _BARE_ACTION.fullmatch(sentence[split.end():].strip()):
                     continue
-                if CUE.search(head) and not (_INTRO.search(head) or _SETUP.search(head)):
+                if CUE.search(head) and not (_INTRO.search(head) or _SETUP.search(head)
+                                            or _CHANGE_TOPIC.match(head)):
                     yield head
                     start = split.end()
             yield sentence[start:]
@@ -869,6 +980,24 @@ class Detector:
     def feed_many(self, text: str, now=None) -> list[str]:
         """按终稿的句界分题。没有明确句界时，保留题干中的条件和并列项。"""
         now = time.monotonic() if now is None else now
+        if _JOINED_SWITCH.search(text):
+            return [q for part in _JOINED_SWITCH.split(text) for q in self.feed_many(part, now)]
+        if change := _CHANGE_TOPIC.match(text.strip()):
+            self._clear_pending()
+            self.recent.clear()
+            self.list_head = self.interface = ""
+            rest = text.strip()[change.end():].strip("，。,.？！?! ")
+            if not rest:
+                return []
+            # “我们再聊聊…”只转移话题，不能单独当成一道技术题。
+            if not CUE.search(rest):
+                if _technical_subject(rest):
+                    self._hold(text.strip("，。,.？！?! "), "premise", now)
+                return []
+            text = rest + ("？" if text.rstrip().endswith(("？","?")) else "")
+        # 声学模型经常把正反问补成句号。只恢复有具体技术内容的完整问句。
+        if _technical_subject(text) and re.search(r".{3,}(?:行不行|可不可以|够不够|能不能用)[。.]*$", text):
+            text = text.rstrip("。.")+"？"
         # 序号与后半句被 VAD 拆开时，须先恢复句子再做有上下文的术语纠正。
         if (self.pending_kind == "ordinal" and 0 <= now-self.at <= 8
                 and re.match(r"^\s*(?:是|属于|做的|具体是|主要是)(?:一个|一项|什么|怎样|哪种|哪个)", text)):
@@ -1407,7 +1536,8 @@ def prompt_for(s, i, kind, style, custom, context, facts, scene="通用面试", 
         elif i>=2 and scope!=q+" "+previous["q"][:150]:
             data["追问起点"]=scope[len(q+" "+previous["q"][:150])+1:]
         if i>=2:
-            data["最近问题"]=[item["q"][:180] for item in s.turns[max(0,i-4):i]]
+            data["最近问题"]=[item["q"][:180] for item in s.turns[max(0,i-4):i]
+                              if personal or item["q"][:150] in scope[len(q):]]
         data["上一轮"] = dict(问题=previous["q"][:350], 用户作答=previous["answer"][:250],
                               AI参考=previous["short"][:220])
         if local_auto:

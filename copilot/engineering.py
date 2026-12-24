@@ -73,8 +73,8 @@ def engineering_draft(session, index, question):
     if len(buses)>=2 and re.search("原理|描述|说说|介绍|区别|对比|差别|讲讲",q):
         desc,refs=technical_notes(" ".join(buses))
         return _note(desc, refs)
-    if "波特率" in q and not re.search("CAN|以太网|调制|RS-?485",q,re.I) and (
-            re.search("串口|UART|异步",q+prev,re.I) or "UART" in buses):
+    if ("波特率" in q and not re.search("CAN|以太网|调制|RS-?485|乱码|误差|偏差|容差|错配|不一致|不匹配|不一样|错帧|接收错误|两(?:端|边).{0,8}不同", q, re.I)
+            and (re.search("串口|UART|异步",q+prev,re.I) or "UART" in buses)):
         parts = []
         if re.search("进制|指令|命令|编码|格式",q):
             parts.append("指令字节由设备的上层协议规定。发十六进制 0x41 是一个字节，发字符串“41”是两个 ASCII 字节。")

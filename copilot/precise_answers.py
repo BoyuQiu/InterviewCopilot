@@ -108,9 +108,14 @@ def spoken_only(value, question):
             obj = json.loads(text)
         except (ValueError, RecursionError):
             obj = None
-        if (isinstance(obj, dict) and set(obj) <= {"关键词", "简答", "回答", "答案"}
-                and len(set(obj) & {"简答", "回答", "答案"}) == 1):
-            answer = obj.get("简答") or obj.get("回答") or obj.get("答案")
+        if (isinstance(obj, dict) and set(obj) <= {"关键词", "简答", "回答", "答案", "问题", "结论", "原因", "依据"}
+                and ("问题" not in obj or obj["问题"] == question)
+                and len(set(obj) & {"简答", "回答", "答案", "结论"}) == 1):
+            answer = obj.get("简答") or obj.get("回答") or obj.get("答案") or obj.get("结论")
+            if isinstance(answer, str) and answer.strip():
+                for field in ("原因", "依据"):
+                    if isinstance(obj.get(field), str) and obj[field].strip() and obj[field] not in answer:
+                        answer = answer.rstrip("。 ") + "。" + obj[field].strip()
             if isinstance(answer, str) and answer.strip():
                 value = answer.strip()
     head, sep, rest = value.strip().partition("\n")

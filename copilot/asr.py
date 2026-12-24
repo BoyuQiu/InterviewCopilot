@@ -81,6 +81,86 @@ def _same_topic(first, alt):
             or len(alt)==len(first)+1 and alt[i+1:]==first[i:])
 
 
+class DecodedText(str):
+    """已在 SenseVoice 帧分数上重排。只在终稿热词优先时需要原始结果。"""
+
+
+@lru_cache(maxsize=1)
+def _sense_scores():
+    """Sherpa 的文本接口没有逐帧候选。仅在有歧义的终稿加载同一份已校验权重。"""
+    if not ready(verify=True):
+        return None
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = min(3, os.cpu_count() or 1)
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    session = ort.InferenceSession(str(DIRECTORY / "model.int8.onnx"),
+                                   sess_options=options, providers=["CPUExecutionProvider"])
+    meta = session.get_modelmeta().custom_metadata_map
+    params = [np.fromstring(meta[key], sep=",", dtype=np.float32)
+              for key in ("neg_mean", "inv_stddev")]
+    tokens = tuple(line.rsplit(" ", 1)[0] for line in
+                   (DIRECTORY / "tokens.txt").read_text("utf-8").splitlines())
+    controls = {"language": np.array([int(meta["lang_zh"])], np.int32),
+                "text_norm": np.array([int(meta["without_itn"])], np.int32)}
+    return session, params, tokens, controls
+
+
+def _ctc_choice(slot, scores, tokens):
+    """CTC 折叠后按字符定位，候选必须与字母来自同一个发射帧，且其余文字完全对齐。"""
+    head, letter, tail, word = slot
+    ids = scores.argmax(axis=1)
+    frames = np.flatnonzero((ids != 0) & np.r_[True, ids[1:] != ids[:-1]])
+    spans = [(i, tokens[ids[i]].lstrip("▁")) for i in frames
+             if not tokens[ids[i]].startswith("<|") and tokens[ids[i]] != "▁"]
+    target = head + letter + tail
+    emitted = "".join(t for _, t in spans).lower()
+    # 两种前端的舍入可能使汉字直接成为第一候选。仍要求原字母在同帧且分差小。
+    if len(spans) != len(target) or emitted not in (target, head + word[-1] + tail):
+        return None
+    frame = spans[len(head)][0]
+    row = scores[frame]
+    # 不跨帧找近音，不让领域词越过高置信度字母。空白符、未知字也参与排名。
+    close = {tokens[idx].lstrip("▁").lower() for idx in np.argpartition(row, -3)[-3:]
+             if row[ids[frame]] - row[idx] <= 2.5}
+    if word[-1] in close and letter in close:
+        return head + word[-1] + tail
+    return None
+
+
+def _score_frames(pcm):
+    decoder = _sense_scores()
+    if decoder is None:
+        return None
+    session, params, tokens, controls = decoder
+    x = acoustic.features(np.asarray(pcm, dtype=np.float32), *params)
+    scores = session.run(["logits"], dict(controls, x=x[None],
+                         x_length=np.array([len(x)], np.int32)))[0][0]
+    return scores, tokens
+
+
+def _rescore_letter(first, pcm):
+    if not isinstance(pcm, acoustic.FinalPCM) or not 3 <= len(first) <= 90:
+        return None
+    slot = acoustic._mixed_slot(first)
+    if slot is None:
+        return None
+    try:
+        frames = _score_frames(pcm)
+        if frames is None:
+            return None
+        selected = _ctc_choice(slot, *frames)
+        if selected:
+            result = DecodedText(selected)
+            result.initial = first
+            return result
+    except Exception:
+        # 额外会话内存不足、模型输出变化时仍可用原识别器和可选副模型。
+        return None
+    return None
+
+
 def recognize(samples):
     with _decode_lock:
         model = recognizer()
@@ -94,7 +174,7 @@ def recognize(samples):
                 if _same_topic(first, second):
                     first = second
                     break
-        return acoustic.review(first, samples)
+        return _rescore_letter(first, samples) or acoustic.review(first, samples)
 
 
 class Terminology:
@@ -162,6 +242,8 @@ class Terminology:
 
     def fix(self, text, final=True, *, source="", timestamp=None):
         if final:
+            if isinstance(text, DecodedText) and any(key in self.key(text.initial) for key in self.user_keys):
+                text = text.initial
             now = perf_counter() if timestamp is None else timestamp
             turns = self.recent.setdefault(source, deque(maxlen=2))
             # 不跨设备、长停顿或明确换话题传递语境。只记主模型原文的分类，
