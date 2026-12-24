@@ -83,11 +83,18 @@ def verify_brief(title, notes, value):
     if title == "优先级反转与继承":
         if ("二值信号量" in value and not re.search(r"二值信号量.{0,6}(?:没|不|无)|(?:不能|不支持|不通过|不用).{0,3}二值信号量", value)):
             return notes
-        if re.search("同时持有|抢占持锁者来|父类|优先级队列", value):
+        if re.search(r"同时持有|抢占持锁者来|父类|优先级队列|(?:提高|提升|调高)(?:了)?(?:互斥量|互斥锁|锁)的?优先级", value):
             return notes
         if "临时继承" in notes and not re.search(r"临时|暂时|提升|提高|继承.{0,6}优先级", value):
             return notes
-    if title == "锁顺序与等待" and not re.search(r"固定|统一|同一|一致|超时|释放", value):
+    if title == "锁顺序与等待":
+        if notes.startswith("如果说的是") and value != notes:
+            return notes
+        if not re.search(r"固定|统一|同一|一致|超时|释放", value):
+            return notes
+        if "各持" in notes and not re.search(r"各.{0,3}持|等对方|等待对方|相互等待|互相等待", value):
+            return notes
+    if title == "UART 时钟偏差" and "已知数据" in notes and not re.search(r"测试|测量|连续|误码|误帧", value):
         return notes
     if title == "分组与窗口函数" and any(token in notes and token not in value.upper()
                                        for token in ("ROW_NUMBER", "RANK", "HAVING")):
@@ -535,6 +542,9 @@ class Generation:
                     title = links.split("\n", 1)[0].removeprefix("内置技术参考 · ")
                     if title in _PRINCIPLES and notes and "\n" not in notes:
                         brief = (title, notes)
+                        # 题目只有“锁”等线索时，按线程互斥解释是一种假设，不能复读无法辨认的主体。
+                        if title == "锁顺序与等待" and not re.search("线程|进程|任务|事务|互斥|并发|死锁", query):
+                            brief = (title, "如果说的是并发程序里的锁，" + notes)
                 if reason and personal and not facts and notes and not cfg["strict_notes"]:
                     reason += "\n\n技术参考（不代表个人经历）\n" + notes
                 if market_example and prompt:

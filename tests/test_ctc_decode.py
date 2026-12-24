@@ -83,6 +83,16 @@ class LocalTechnicalOutput(TestCase):
         text = "持锁任务会临时继承，使中优先级任务无法干扰。二值信号量不支持优先级继承。"
         self.assertEqual(verify_brief("优先级反转与继承", "临时继承", text), text)
 
+    def test_task_health_and_verification_followups(self):
+        text, _ = technical_notes("如何监控不同周期线程的存活状态？")
+        self.assertIn("截止时间", text)
+        self.assertNotIn("喂狗", text)
+        context = " UART 波特率不一致会怎样"
+        a = technical_notes("如果只差少许呢" + context, focus="如果只差少许呢")[0]
+        b = technical_notes("能否验证接收到的内容" + context, focus="能否验证接收到的内容")[0]
+        self.assertNotEqual(a, b)
+        self.assertIn("误码", b)
+
     def test_data_queries_keep_the_followup_specific(self):
         notes = technical_notes("并列时如何处理 查询每组最新记录", focus="并列时如何处理")[0]
         self.assertIn("唯一键", notes)
