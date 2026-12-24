@@ -69,6 +69,17 @@ class LocalRequestTests(unittest.TestCase):
                 for remote in (self.api, self.preview, self.codex, self.search):
                     self.assertFalse(remote.called)
 
+    def test_automatic_api_does_not_replace_output_with_notes(self):
+        self.api.return_value = ["合成的独立接口答复"]
+        turn = self.run_question(automatic=True, pinned=False, question="串口的奇偶校验能检测所有错误吗？")
+        self.assertEqual(turn["short"], "合成的独立接口答复")
+        self.assertIn("内置技术参考", turn["source"])
+        self.assertTrue(turn["model"].startswith("API · "))
+        self.provider.stream.assert_not_called()
+        self.api.return_value = ["请确认 具体讨论的接口名称"]
+        turn = self.run_question(automatic=True, pinned=False, question="什么是流水线？")
+        self.assertIn("需核对题意", turn["model"])
+
     def test_regular_api_remains_enabled_after_pinned_request(self):
         self.run_question()
         self.assertFalse(self.api.called)

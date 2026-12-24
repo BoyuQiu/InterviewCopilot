@@ -132,11 +132,67 @@ def _mixed_choice(slot, best, choices):
     return prefix + word + tail
 
 
+def _compound_slots(text):
+    """一个字母夹在中文长术语内、疑似缺一音节时才尝试复核。"""
+    for _, words in _LEXICON:
+        for word in words:
+            if len(word) < 5 or _PROTECTED.search(word):
+                continue
+            for start in range(len(text) - len(word) + 2):
+                end = start + len(word) - 1
+                heard = text[start:end]
+                if (heard[0] == word[0] and heard[-1] == word[-1]
+                        and re.search("[a-zA-Z]", heard) and not _PROTECTED.search(heard)):
+                    yield start, end, word
+
+
+def _mixed_review(text, compact, slots, scores, symbols):
+    """边界、长度和候选共同约束。保留字母、数值和人称，除非整个长术语强匹配。"""
+    top = [symbols[i] for i in scores.argmax(axis=1)]
+    edits = set()
+    if slots and len(top) == len(compact) + 1:
+        for start, end, word in slots:
+            best = top[start:end+1]
+            if best[0] != word[0] or best[-1] != word[-1]:
+                continue
+            diff = [k for k, c in enumerate(word) if best[k] != c]
+            if len(diff) > 1 or any(token.isascii() for token in best):
+                continue
+            if diff:
+                i = diff[0]
+                row = scores[start+i]
+                if not any(symbols[j] == word[i] and row.max()-row[j] <= 2.
+                           for j in np.argpartition(row, -10)[-10:]):
+                    continue
+            edits.add(compact[:start] + word + compact[end:])
+    elif len(top) == len(compact) and re.search(r"问|话题|再聊", text):
+        # 连写的缩写可能是按字母拆开的 BPE。只借用字母以外的问词，保持原大小写和空格。
+        top = [t.removesuffix("@@") if re.fullmatch("[a-zA-Z]@@", t) else t for t in top]
+        diff = [i for i, c in enumerate(compact) if top[i].lower() != c.lower()]
+        if len(diff) == 1:
+            k = diff[0]
+            pair = "".join(top[k:k+2])
+            if (pair in ("怎么", "怎样", "什么", "如何", "为何") and not compact[k].isascii()
+                    and not _PROTECTED.search(compact[k]) and k + 2 < len(top)):
+                row = scores[k]
+                hi = np.partition(row, -2)
+                if hi[-1] - hi[-2] >= 4.:
+                    pos = [i for i,c in enumerate(text) if c != " "][k]
+                    edits.add(text[:pos]+top[k]+text[pos+1:])
+    if len(edits) != 1:
+        return text
+    result = Hypotheses(text)
+    result.best, result.alternatives, result.mixed = "".join(top), [], edits.pop()
+    return result
+
+
 def review(text, pcm):
     if not isinstance(pcm, FinalPCM) or not 3 <= len(text) <= 90:
         return text
     slot = None
     compact = text
+    probe = False
+    slots = ()
     if not re.fullmatch(r"[一-鿿]+", text):
         slot = _mixed_slot(text)
         if slot is None:
@@ -144,7 +200,14 @@ def review(text, pcm):
             # 字母被两侧汉字包围时复核汉字，变量和空格保留原样。
             if not (re.fullmatch(r"[一-鿿]+ *[a-zA-Z] *[一-鿿]+", text)
                     and re.search(r"电路|振荡|滤波|信号处理|处理器|数字逻辑", text)):
-                return text
+                if not re.fullmatch(r"[一-鿿]+(?: *[A-Za-z]){1,4} *[一-鿿]+", text):
+                    return text
+                compact = text.replace(" ", "")
+                if len(re.findall("[a-zA-Z]", compact)) == 1:
+                    slots = tuple(_compound_slots(compact))
+                if not slots and not re.search(r"问|话题|再聊", text):
+                    return text
+                probe = True
             compact = text.replace(" ", "")
     try:
         model = decoder()
@@ -159,6 +222,8 @@ def review(text, pcm):
         scores = logits[0, :int(lengths[0])]
         if len(scores) and scores[-1].argmax() == 2:  # </s>
             scores = scores[:-1]
+        if probe:
+            return _mixed_review(text, compact, slots, scores, symbols)
         if slot:
             if abs(len(scores) - len(text.replace(" ", ""))) > 1:
                 return text
@@ -253,6 +318,93 @@ _LEXICON = [
 _PROTECTED = re.compile(r"[不没无未非勿否多少几零一二两三四五六七八九十百千万亿吗呢么谁哪何]")
 
 
+_SUBJECT = re.compile(r"(?:聊聊|介绍|谈谈|说回|说说|主题|提问|问题|请问|话题|转到)([一-鿿]{2,6}?)(?=为什么|怎么|如何|怎样|是什么|有哪些|$)")
+_SUBJECT_TERMS = frozenset(word for _, group in _LEXICON for word in group) | frozenset(
+    w for w in _DOMAIN.pattern.split("|") if re.fullmatch("[一-鿿]{2,6}", w))
+
+
+def topic_probe(result):
+    """仅对有问句边界、两模型对名词有分歧且至少共享一个字的情况触发帧复核。"""
+    if not isinstance(result, Hypotheses) or not result.alternatives or len(result.best) != len(result):
+        return None
+    m = _SUBJECT.search(result)
+    if not m:
+        return None
+    start, end = m.span(1)
+    heard, alt = m[1], result.best[start:end]
+    if (heard == alt or heard in _SUBJECT_TERMS or _PROTECTED.search(heard+alt)
+            or not re.fullmatch("[一-鿿]+", alt)):
+        return None
+    terms = []
+    for word in _SUBJECT_TERMS:
+        if len(word) != len(heard) or _PROTECTED.search(word):
+            continue
+        if not any(a == b or a == c for a,b,c in zip(word,heard,alt)):
+            continue
+        support = sum(result.alternatives[start+j].get(ch, (99,))[0] < 7
+                      for j, ch in enumerate(word))
+        if support >= max(2, len(word)-1):
+            terms.append(word)
+    if terms:
+        return start, end, terms
+
+
+_FILES = re.compile(r"下载|上传|断网|断点|续传|分段|分块|传输文件|文件传输")
+_RESOURCE = re.compile(r"内存占用|显存占用|资源占用|带宽占用|磁盘占用|内存泄漏|资源泄漏")
+_CLOCK = re.compile(r"(?:个|路|组|主|从|参考|系统|外部|内部|输入|输出)(?P<term>时钟|电平|脉冲|频率|周期)")
+_IMAGE_OP = re.compile(r"缩小|放大|缩放|重采样|拉伸|裁剪|下采样|上采样|旋转|插值")
+
+
+def _noun_in_context(raw, other, choices):
+    """只重排有明确语法位置的名词。复用已有分数，不进行额外解码。"""
+    if len(raw) != len(other) or raw == other or len(choices) != len(raw):
+        return raw
+    edits = set()
+
+    def offer(start, word, max_rank=0, max_gap=0.):
+        end = start + len(word)
+        before = raw[start:end]
+        if (not re.fullmatch("[一-鿿]+", before) or before == word
+                or _RESOURCE.fullmatch(before) or _PROTECTED.search(before)
+                or sum(a != b for a, b in zip(before, word)) != 1):
+            return
+        for row, char in zip(choices[start:end], word):
+            rank, gap = row.get(char, (99, 99.))
+            if rank > max_rank or gap > max_gap:
+                return
+        edits.add(raw[:start] + word + raw[end:])
+
+    # 仅在出现负载、趋势或数值描述时使用指标名，不改写操作步骤中的动词。
+    for m in _RESOURCE.finditer(other):
+        if re.match(r"率|量|大小|过[高低大小]|升|降|偏|增|减少|越来越|持续|变|达到|多少|异常|严重|问题", raw[m.end():]):
+            offer(m.start(), m.group())
+    for m in _CLOCK.finditer(other):
+        start = m.start("term")
+        if raw[:start] == other[:start] and raw[m.end():] == other[m.end():]:
+            offer(start, m["term"])
+    if _FILES.search(raw):
+        for m in re.finditer("文件|上传|下载|续传|断点|分块|分段", other):
+            if m.group() != "文件" or not re.search("文献|文章|论文|学术|期刊|书籍|资料库|参考", raw):
+                offer(m.start(), m.group())
+        # 文件名词要求已存在首字，且传输语境明确。文献检索等保持主模型原文。
+        if not re.search("文献|文章|论文|学术|期刊|书籍|资料库|参考", raw):
+            for m in re.finditer("文", raw):
+                i = m.start()
+                if (i + 1 < len(raw) and raw[i+1] != other[i+1]
+                        and re.search("下载|上传|传输|发送|接收|保存|解压|复制", raw[max(0, i-8):i])):
+                    offer(i, "文件", 1, 3.)
+    # 图像术语位于句首操作对象位置。两个识别器结果相同或有数量词时不改。
+    visual_nouns = ("图像", "图片", "图标", "照片", "像素", "画面")
+    if (raw[:2] not in visual_nouns and _IMAGE_OP.match(raw, 2) and raw[2:] == other[2:]
+            and all(a != b for a,b in zip(raw[:2], other[:2]))
+            and re.fullmatch("[一-鿿]{2}", raw[:2]) and not _PROTECTED.search(raw[:2])):
+        for noun in visual_nouns:
+            values = [row.get(char, (99, 99.)) for row, char in zip(choices[:2], noun)]
+            if all(rank <= 2 and gap <= 5.5 for rank, gap in values) and sum(v[1] for v in values) <= 10.:
+                edits.add(noun + raw[2:])
+    return edits.pop() if len(edits) == 1 else raw
+
+
 def select(text, domain="", protected=(), recent=""):
     if not isinstance(text, Hypotheses):
         return text
@@ -272,7 +424,7 @@ def select(text, domain="", protected=(), recent=""):
             return other
         return raw
     if not recent and not topic(raw) and not _DOMAIN.search(domain):
-        return raw
+        return _noun_in_context(raw, other, choices)
     if sum(x != y for x, y in zip(raw, other)) > max(2, len(raw) // 3):
         return raw
     possible = []
@@ -324,7 +476,7 @@ def select(text, domain="", protected=(), recent=""):
                 cost = sum(gaps) / len(word) + (0. if local else 1.)
                 possible.append((cost, start, end, word, max(ranks)))
     if not possible:
-        return raw
+        return _noun_in_context(raw, other, choices)
     possible.sort()
     # 只在候选位置重叠时比较分差。同一句有多个独立的术语时，后续词要求
     # 通常每字都在前两位，最多三处，已修文字不能成为下一处依据。

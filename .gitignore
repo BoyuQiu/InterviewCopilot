@@ -93,3 +93,7 @@
 !/tests/test_turn_flow.py
 !/tests/test_technical_concepts.py
 !/tests/test_ctc_decode.py
+!/tests/test_voice_review.py
+!/tests/test_secondary_review.py
+!/tests/test_brief_quality.py
+!/tests/test_technical_nouns.py

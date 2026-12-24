@@ -15,6 +15,20 @@ def spoken(*questions):
 
 
 class TechnicalConcepts(unittest.TestCase):
+    def test_protocol_constraints_are_context_not_assumed_transport(self):
+        for q in ("HTTP Range 如何标识区间？", "断点续传能不能用弱 ETag？"):
+            notes, source = technical_notes(q)
+            self.assertIn("强 ETag", notes)
+            self.assertIn("rfc9110", source)
+        for q in ("FTP 断点续传如何实现？", "你的项目中用过 HTTP Range 吗？", "HTTP 缓存时间如何设置？"):
+            self.assertNotIn("HTTP 范围请求语义", technical_notes(q)[1])
+
+    def test_tech_facets_do_not_need_a_specific_sentence(self):
+        for q, name in (("如何选择看门狗的刷新周期？", "任务看门狗"),
+                        ("低通滤波和采样有什么关系？", "抗混叠"),
+                        ("订单重复提交怎么办？", "幂等请求")):
+            self.assertIn(name, technical_notes(q)[1])
+
     def reference(self, question, *expected, prior=""):
         scope = " ".join(filter(None, (question, prior)))
         note, refs = technical_notes(scope, focus=question)

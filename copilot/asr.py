@@ -161,6 +161,41 @@ def _rescore_letter(first, pcm):
     return None
 
 
+def _rescore_subject(result, pcm):
+    probe = acoustic.topic_probe(result)
+    if not probe:
+        return result
+    try:
+        start, end, terms = probe
+        scores, tokens = _score_frames(pcm)
+        ids = scores.argmax(axis=1)
+        indices = np.flatnonzero((ids != 0) & np.r_[True, ids[1:] != ids[:-1]])
+        spans = [(i, tokens[ids[i]].lstrip("▁")) for i in indices
+                 if not tokens[ids[i]].startswith("<|") and tokens[ids[i]] != "▁"]
+        if len(spans) != len(result) or "".join(t for _, t in spans[start:end]) != result[start:end]:
+            return result
+        rows = []
+        for i, _ in spans[start:end]:
+            row = scores[i]
+            top = np.argpartition(row, -12)[-12:]
+            rows.append({tokens[j].lstrip("▁"): float(row.max()-row[j]) for j in top})
+        accepted = []
+        for word in terms:
+            gaps = [row.get(ch, 99.) for row, ch in zip(rows, word)]
+            # 短词需更强逐帧支持，长词须有主模型原字作锚。绝不补齐候选集之外的字。
+            if len(word) == 2:
+                ok = max(gaps) <= 3. and sum(gaps) <= 4.5
+            else:
+                ok = min(gaps) == 0. and max(gaps) <= 6. and sum(gaps) <= 10.
+            if ok:
+                accepted.append(word)
+        if len(accepted) == 1:
+            result.mixed = result[:start] + accepted[0] + result[end:]
+    except Exception:
+        pass
+    return result
+
+
 def recognize(samples):
     with _decode_lock:
         model = recognizer()
@@ -174,7 +209,7 @@ def recognize(samples):
                 if _same_topic(first, second):
                     first = second
                     break
-        return _rescore_letter(first, samples) or acoustic.review(first, samples)
+        return _rescore_letter(first, samples) or _rescore_subject(acoustic.review(first, samples), samples)
 
 
 class Terminology:
