@@ -129,6 +129,8 @@ def review(text, pcm):
 
 
 # 只有标准词，没有易错字映射。岗位限定领域，短词还须有相邻术语或两个模型分歧。
+_ALGORITHM = re.compile(r"数据结构|数组|链表|哈希表|遍历|下标|排序|查找|排好.{0,4}(?:数据|元素|整数|数列)")
+_SQL = re.compile(r"数据库|索引|主键|外键|查询|数据表|(?:每一?|某一?|多)列|表.{0,4}(?:写入|更新|插入|删除)")
 _DOMAIN = re.compile(
     r"嵌入式|算法|电子|通信|硬件|电路|单片机|传感器|芯片|红外|信号处理|"
     r"数据结构|软件开发|计算机|编程|数组|排序|整数|数(?:字)?出现|有序表|串口|协议|寄存器|存储器|"
@@ -143,6 +145,10 @@ def topic(text):
     """只返回一个固定分类标记，避免保留原句、数字或名字。"""
     if re.search("线程|进程|并发|死锁|互斥|计数器|原子操作", text):
         return "并发"
+    if _SQL.search(text):
+        return "数据库"
+    if _ALGORITHM.search(text):
+        return "数据结构"
     if re.search("传感器|温度|滤波|采样|测温|标定", text):
         return "测温"
     return "工程技术" if _DOMAIN.search(text) else ""
@@ -158,7 +164,10 @@ _LEXICON = [
         ("配置|保存|写|读取|存储|断电|初始化|固件", "参数 擦写 闪存 寄存器 扇区 地址 保存"),
         ("板子|板卡|读写|寄存器|校验|存储", "读回 写入 读出 复位"),
         ("出现|计数|统计|重复|频率", "次数 频次 频率 计数器"),
-        ("排序|排好|下标|遍历|指针|数组|链表|整数", "数组 元素 索引 下标 哈希表 指针 链表"),
+        ("数据结构|排序|排好|下标|遍历|查找|指针|数组|链表|整数", "数组 元素 索引 下标 哈希表 指针 链表 排好序"),
+        ("数据库|查询|索引|主键|外键|写入|插入|列", "索引 主键 外键 字段 事务 锁表 回滚 缓存"),
+        ("读写|写入|更新|请求|访问|调用|插入|删除|切换|查询|操作", "频繁"),
+        ("并发|同步|互斥|计数器|死锁|线程|进程|变量", "保护 共享 同步"),
         ("屏幕|显示|图像|画面|帧率", "刷新 刷新率 像素 分辨率 对比度 灰度"),
         ("传感器|采集|测量|采样|温度|信号", "终端 读数 标定 采样率 量化 滤波 噪声 温漂"),
         ("温度|测温|湿度|采样|滤波|探头|压力|传感器|滑动", "传感器 过滤 平均 窗口 报警 误报 阈值 中值 校准"),
@@ -174,6 +183,9 @@ def select(text, domain="", protected=(), recent=""):
     if not isinstance(text, Hypotheses):
         return text
     raw, other, choices = str(text), text.best, text.alternatives
+    # 离线 WAV 可回看同一文件附近的分类。只用于限制候选词表，不读取或补写邻句内容。
+    if not recent:
+        recent = getattr(text, "nearby_topic", "")
     if any(word in raw for word in protected):
         return raw
     if len(other) != len(raw):
@@ -182,7 +194,7 @@ def select(text, domain="", protected=(), recent=""):
                 and min((gap for rank, gap in choices[-1].values() if rank), default=0.) >= .8):
             return other
         return raw
-    if not recent and not _DOMAIN.search(domain + " " + raw):
+    if not recent and not topic(raw) and not _DOMAIN.search(domain):
         return raw
     if sum(x != y for x, y in zip(raw, other)) > max(2, len(raw) // 3):
         return raw
@@ -201,6 +213,9 @@ def select(text, domain="", protected=(), recent=""):
                 if word in ("调短", "调长") and (
                         not local or word != other[start:end] or heard[-1] != word[-1]):
                     continue
+                if word == "频繁" and (not local or not re.search(
+                        r"(?:读写|写入|更新|请求|访问|调用|插入|删除|切换|查询|操作)(?:非常|很|比较|太|过于|更|特别)?$", raw[:start])):
+                    continue
                 if not local and heard == other[start:end]:
                     continue
                 candidates = [choices[start + j].get(ch) for j, ch in enumerate(word)]
@@ -212,8 +227,13 @@ def select(text, domain="", protected=(), recent=""):
                 if not local and (min(ranks) > 1 or max(ranks) >= 10):
                     continue
                 limit = 6 if local and max(ranks) < 10 else 3
+                # 仅在有数据库/数据结构语境且有动词支配时重排索引。
+                # 两个识别器一致时，须有相同首字和实际声学候选，不能从文字凭空补词。
+                governed = (word == "索引" and local and heard[0] == word[0] and
+                            re.search(r"(?:建|加|创建|添加|删|删除|用|维护|重建|增加)(?:了|上|过|个)?$", raw[:start]) and
+                            max(ranks) <= 5 and max(gaps) < 9)
                 if (max(gaps) > 11.5 or sum(gaps) > 15 or min(ranks) > limit
-                        or (heard == other[start:end] and max(ranks) > 3)):
+                        or (heard == other[start:end] and max(ranks) > 3 and not governed)):
                     continue
                 # 同音候选竞争时，让本句已有的领域信息参与评分。
                 cost = sum(gaps) / len(word) + (0. if local else 1.)
@@ -222,10 +242,13 @@ def select(text, domain="", protected=(), recent=""):
         return raw
     possible.sort()
     # 只在候选位置重叠时比较分差。同一句有多个独立的术语时，后续词要求
-    # 每字都在前两位，不以已经修过的文字为依据再改第三处以外的词。
+    # 通常每字都在前两位，最多三处，已修文字不能成为下一处依据。
     chosen = []
     for cost, start, end, word, rank in possible:
-        if chosen and (rank > 1 or len(chosen) >= 3):
+        # 对三字以上且只有一个错位的术语，允许最多一个低排名字。
+        anchored = (len(word) >= 3 and rank <= 3
+                    and sum(a != b for a, b in zip(word, raw[start:end])) == 1)
+        if chosen and ((rank > 1 and not anchored) or len(chosen) >= 3):
             continue
         if any(a < end and b > start and (a, b, w) != (start, end, word) and c < cost + .5
                for c, a, b, w, _ in possible):

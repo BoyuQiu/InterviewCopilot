@@ -8,6 +8,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 from threading import Event, Thread
 import time
 import weakref
@@ -23,7 +24,13 @@ def child_env():
     # 禁止从外部环境继承 llama-server 的工具、远端 RPC、MCP、日志等选项。
     allowed = {"PATH", "WINDIR", "SYSTEMROOT", "USERPROFILE", "LOCALAPPDATA",
                "APPDATA", "PROGRAMDATA", "TMP", "TEMP", "SYSTEMDRIVE", "NUMBER_OF_PROCESSORS"}
-    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    # 免安装版的 VC++ 运行库放在 _internal。CPU 与 Vulkan 子进程均可复用，
+    # 不要求用户另装运行库，也不改动当前进程或系统的 PATH。
+    bundle = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and bundle:
+        env["PATH"] = os.pathsep.join(filter(None, (str(bundle), env.get("PATH"))))
+    return env
 
 
 def best_device(devices: str, model_size: int) -> str:

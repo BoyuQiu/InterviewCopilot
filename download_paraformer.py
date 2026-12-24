@@ -7,7 +7,8 @@
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+
+from copilot.https_client import open_asset
 
 from copilot.acoustic import DIRECTORY, FILES, verified
 
@@ -25,7 +26,7 @@ def install(source=None):
                 continue
             print(f"正在安装 {name}，共 {size:,} 字节。", flush=True)
             stage = Path(tmp) / name
-            src = (source / name).open("rb") if source else urlopen(BASE + name, timeout=90)
+            src = (source / name).open("rb") if source else open_asset(BASE + name, timeout=90)
             with src, stage.open("xb") as dst:
                 while block := src.read(1024 * 1024):
                     if dst.tell() + len(block) > size:

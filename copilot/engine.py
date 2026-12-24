@@ -7,6 +7,7 @@ from collections import OrderedDict
 from .spoken_case import SpokenCase
 from .review_context import review_history
 from .ocr import clip_question
+from .reference import PLL_MATH, STREAM_DETAIL, STREAM_TOPIC, technical_notes
 from .live_quality import (
     confirmation_only, interjection_only, repair_domain_text,
     social_non_question, soft_personal, unresolved_fragment,
@@ -124,6 +125,10 @@ _STATEMENT = re.compile(r"(?:听不清|听不到|没听清|不知道|不清楚|�
 _PREFIX = re.compile(r"(?:能不能|怎么|就是|如何|比如|请你|有一个|有关|想了解|关于|如果)[，,。…]*$")
 _INTRO = re.compile(r"(?:请你介绍一下|请介绍一下|请问|请说一下|我想问一下|我想知道|什么是|如何|怎么|能不能)[，,。…]*$")
 _SETUP = re.compile(r"^(?:假设|假如|如果|给定|已知|考虑|关于|针对|我们(?:正在|在做|有)|现在有|有一[个道种])")
+# 省略宾语的做法追问仍属于同一题干。有独立对象的下一问正常分题。
+_BARE_ACTION = re.compile(
+    r"(?:怎么|如何|怎样)(?:找|求|算|做|实现|查找|处理|解决|定位|判断|统计|计算|确定|选|选择|优化|验证)"
+    r"(?:到|出|出来|到它)?(?:呢|吗)?[？?。.!！]*\s*$")
 _SECOND = re.compile(r"[，,]\s*(?=(?:然后|另外|还有|那)?(?:请(?:简述|问|讲|说|举|写|设计)|为什么|如何|怎么|什么是|能不能|能否))")
 _FOLLOW = re.compile(
     r"^(?:(?:那么?|那)[，, ]*)?(?:"
@@ -182,6 +187,12 @@ def _is_info_statement(text):
     return bool(_INFO_STATEMENT.search(text))
 
 
+def _stream_followup(text):
+    return (STREAM_DETAIL.search(text) and not STREAM_TOPIC.search(text)
+            and not TECH.search(text)
+            and re.search(r"^(?:那|然后|再|还有)|剩下|剩余|余下|它|这些|这种|前面|刚才", text))
+
+
 def is_followup(q: str) -> bool:
     """只有明确指代上一轮或省略主语的追问才应引入历史。"""
     text = q.strip().rstrip("？?。.!！").strip()
@@ -205,7 +216,7 @@ def is_followup(q: str) -> bool:
     if (re.match(r"^(?:那|然后)?(?:假设|如果|假如|要是)", text)
             and re.search(r"怎么区分|如何区分|会怎么办|后面|前面|同时失效",text)):
         return True
-    if _FOLLOW.search(text):
+    if _BARE_ACTION.fullmatch(text) or _stream_followup(text) or _FOLLOW.search(text):
         return True
     if re.fullmatch(r"(?:和|与|跟).{1,18}(?:呢|怎么区分|怎么区别|有什么不同|有什么区别)", text):
         return True
@@ -346,6 +357,16 @@ def question_scope(session, index):
         if i <= 0 or not is_followup(q):
             return q, False, personal
         previous = spoken_question(session, i-1)
+        if _stream_followup(q) and not personal:
+            # 优先继承上一题的有效技术上下文。本人作答只取主题词，不读 AI 回复。
+            last_scope = cache[i-1][5][0]
+            cue = STREAM_TOPIC.search(last_scope) or STREAM_TOPIC.search(turns[i-1].get("answer", "")[-480:])
+            if not cue:
+                return q, False, False
+            if previous_personal:
+                return q + " " + cue.group(), False, False
+            context = last_scope[:300] if cue.group() in last_scope[:300] else cue.group()
+            return q + " " + context, True, False
         # 上一题可能本身也是承接项目语境的追问；使用它的最终 personal 判定，避免链式追问断层。
         topics = fact_topics(q)
         if topics and topics != fact_topics(previous):
@@ -388,6 +409,14 @@ def question_scope(session, index):
                     query+=" "+anchor[:150]
         return query, True, personal or previous_personal
 
+    def source_key(i):
+        origin = turns[i].get("origin")
+        if i and STREAM_DETAIL.search(turns[i]["q"]):
+            # 麦克风终稿或手工修订可能晚于提问，缓存仅保留技术词。
+            cue = STREAM_TOPIC.search(turns[i-1].get("answer", "")[-480:])
+            return origin, cue.group() if cue else ""
+        return origin
+
     # 结果缓存到当前 turn 链：前缀变化（重写/删除/换岗位）才从变化处重算。
     # 逐轮向后迭代，长追问链为线性，不会触发 Python 递归深度限制。
     cache = getattr(session, "_scope_cache", None)
@@ -397,7 +426,7 @@ def question_scope(session, index):
     while valid < len(cache) and valid < len(turns):
         tid, q0, origin0, job0, hw0, _result = cache[valid]
         turn = turns[valid]
-        if (id(turn) != tid or turn.get("q") != q0 or turn.get("origin") != origin0
+        if (id(turn) != tid or turn.get("q") != q0 or source_key(valid) != origin0
                 or session.job != job0 or getattr(session, "hotwords", "") != hw0):
             break
         valid += 1
@@ -411,7 +440,7 @@ def question_scope(session, index):
             if anchor and not PROJECT_NUMBER.search(result[0]) and not re.search(r"另一个|其他项目|换个项目", result[0]):
                 result = (result[0] + " " + anchor.group(), True, True)
         turn = turns[i]
-        cache.append((id(turn), turn.get("q"), turn.get("origin"), session.job,
+        cache.append((id(turn), turn.get("q"), source_key(i), session.job,
                       getattr(session, "hotwords", ""), result))
     session._scope_cache = cache
     scope, follow, personal = cache[index][5]
@@ -499,6 +528,12 @@ def automatic_answer_deferred_reason(session, index, local_only=True):
         return "涉及本人意愿，过去的准备经历不能确定这次是否参加考试"
     if not local_only:
         return ""
+    # 具体配置和实测值须查工程。给定条件的计算题仍按技术原理回答。
+    if ((personal or re.search(r"你们?(?:当时|实际|之前)|实测|项目[里中]|毕设|毕业设计", q))
+            and re.search(r"频率|时钟|波特率|队列|栈大小|容量|占用|吞吐|采样率|延迟|帧率|分配", scope)
+            and re.search(r"多少|多大|多长|多高|具体数值|几(?:个|条|字节|兆|毫秒|微秒|赫兹)", q)
+            and not re.search(r"假设|假如|如果|给定", q)):
+        return "本人项目的具体配置或实测数值需要核对工程和记录"
     if re.fullmatch(r"(?:也)?是.{0,22}(?:型号|系列)吗[？?。.]?", q) and not personal:
         return "正在确认前一个设备的身份，请先核对竞赛或项目名称，再确认具体型号"
     if TECH.search(q) and re.search(r"如果|假设|重新设计",q) and re.search(r"怎么|如何|怎样|能否|是否",q) and not soft_personal(q):
@@ -512,8 +547,8 @@ def automatic_answer_deferred_reason(session, index, local_only=True):
         return "涉及本人意愿、职业选择或近况，需本人确认"
     if personal and re.search(r"评价|创新|亮点|贡献|成果|收获", q):
         return "需要综合概括、评价或表达取舍，暂缓自动本地回答；请核对后手动生成"
-    if re.search(r"Modbus.{0,16}(?:功能码|异常码|寄存器映射)|任务通知.{0,10}队列|队列.{0,10}任务通知", q, re.I):
-        return "具体协议码表或 RTOS 对象差异需精确核对，暂缓自动本地回答"
+    if re.search(r"Modbus.{0,16}(?:功能码|异常码|寄存器映射)", q, re.I):
+        return "具体协议码表需精确核对，暂缓自动本地回答"
     if re.search(
             r"(?:你|您)(?:做过|参与过|独立做过|独立完成|原创).{0,12}(?:DE2|uC/OS|闹钟)|"
             r"(?:DE2-?115|uC/OS|闹钟).{0,20}(?:你|本人|独立|亲自|原创|署名|参与|贡献|谁做|参考)|"
@@ -526,11 +561,15 @@ def automatic_answer_deferred_reason(session, index, local_only=True):
             and re.search(r"数据|用了|用到|有没有|是否|表示", q)
             and (personal or re.search(r"那些数据|这些数据|项目里|项目中使用|用了复数|用了浮点", q))):
         return "定点/浮点或数值表示细节需核对原始材料，暂不由本地模型推断"
-    if re.search(r"PLL|锁相环", q, re.I) and re.search(r"输入|输出|FCLK|哪一?路|来自", q, re.I):
+    if (re.search(r"PLL|锁相环", q, re.I) and re.search(r"输入|输出|FCLK|哪一?路|来自", q, re.I)
+            and (personal or not PLL_MATH.search(q) or re.search(r"哪一?路|来自|原理图|工程里", q))):
         return "具体时钟树/PLL 输入输出关系需核对原理图或约束，暂不由本地模型推断"
     if personal and re.search(r"(?:I\s*P\s*核?|IP核?|自研|自己写|手写).{0,16}(?:还是|或者).{0,16}(?:自研|自己写|手写|I\s*P|IP核?)|(?:还是|或者).{0,10}(?:自己写|自研|手写).{0,10}(?:I\s*P|IP|逻辑)", q, re.I):
         return "IP 核与自研逻辑的具体边界需核对工程源码，暂不由本地模型推断"
     technical = bool(TECH.search(scope) or re.search(r"(?:什么是|什么叫|解释一下|简述)\s*[^，。？！?]{2,32}[？?。]?$|[A-Za-z][A-Za-z0-9+#.-]+.{0,16}(?:区别|选哪个|怎么选|原理)", q))
+    if not technical and not personal:
+        # 命中内置参考的主题及知识点，就无需再向 TECH 逐个重复登记同义词。
+        technical = bool(technical_notes(scope, focus=q)[0])
     if unresolved_fragment(q, has_technical_entity=technical, anchored=follow and technical):
         return "语气不完整或仅求确认，题意需核对"
     if not personal and not technical:
@@ -820,6 +859,8 @@ class Detector:
             start = 0
             for split in _SECOND.finditer(sentence):
                 head = sentence[start:split.start()].strip()
+                if _BARE_ACTION.fullmatch(sentence[split.end():].strip()):
+                    continue
                 if CUE.search(head) and not (_INTRO.search(head) or _SETUP.search(head)):
                     yield head
                     start = split.end()

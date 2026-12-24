@@ -100,7 +100,12 @@ class Generation:
         self.cancel_button.setEnabled(True)
         started=time.perf_counter()
         cfg=self.conf.copy()
-        route=self.voice_route()
+        # 仅本次强制本地，独立于语音自动回答开关，不能改变用户保存的路由。
+        route=1 if local_request else self.voice_route()
+        cache_scope=(cfg["mode"], route, bool(automatic), bool(local_request))
+        if local_request:
+            cfg["mode"]=LOCAL_ONLY
+            web_query=""
         cfg.update(auto=bool(route),api_auto_consent=route==2)
         cfg["quick_reply"]=kind=="short"
         snap=deepcopy(s)
@@ -431,7 +436,9 @@ class Generation:
                     notes,links=technical_notes(query,focus=q)
                 if notes:
                     ctx=ctx[:max(0,1599-len(notes))]
-                combined="\n".join(filter(None,[ctx,notes]))
+                emphasize_notes = (local_auto and notes and not personal and kind == "short"
+                                   and is_capture_turn(snap.turns[i]) and not web)
+                combined = ctx if emphasize_notes else "\n".join(filter(None, [ctx, notes]))
                 prompt,reason=prompt_for(snap,i,kind,cfg["style"],cfg["prompt"],combined,facts,
                                          cfg["scene"],web_context=web,local_auto=local_auto,allow_design=not cfg["strict_notes"])
                 if reason and personal and not facts and notes and not cfg["strict_notes"]:
@@ -442,8 +449,7 @@ class Generation:
                     prompt += "\n本题按题面核算的数值供核对：" + verified_bill
                 if is_answer and prompt and i > 0 and question_scope(snap,i)[1]:
                     prompt += "\n这是连续追问。先回答本轮新增的疑点，给一项具体依据或操作。前一轮已经解释的内容仅在必要时引用。"
-                if (prompt and local_auto and notes and not personal and kind == "short"
-                        and is_capture_turn(snap.turns[i]) and not web):
+                if prompt and emphasize_notes:
                     # 小模型很容易被历史中的高频词带回上一问。只强调可信的内置文档，
                     # 不拼入外部文本、岗位说明或模型自己的上轮答案。
                     prompt += ("\n将下面内置技术摘录中与本题相关的要点改写为口述简答。"
@@ -476,7 +482,7 @@ class Generation:
                 for index,candidate in enumerate(candidates):
                     if token.is_set():
                         return None,None
-                    key=(candidate,prompt)
+                    key=(cache_scope,candidate,prompt)
                     if kind=="short" and not force:
                         cached=self.cache.get(key)
                         if cached:
@@ -496,7 +502,7 @@ class Generation:
                             raise RuntimeError("模型未返回内容，请重试")
                         actual=getattr(self.provider,"active_model","") or candidate
                         if kind=="short" and not check:
-                            self.cache.put((actual,prompt),value,model=actual.removesuffix(".gguf"))
+                            self.cache.put((cache_scope,actual,prompt),value,model=actual.removesuffix(".gguf"))
                             if actual!=candidate:
                                 # 同时也按本次候选键缓存，避免内部降级后每次重新尝试主模型。
                                 self.cache.put(key,value,model=actual.removesuffix(".gguf"))

@@ -4,7 +4,9 @@ import shutil
 import tarfile
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from copilot.https_client import open_asset
 
 from copilot.asr import DIRECTORY, FILES, ready
 
@@ -35,7 +37,7 @@ def fetch(name: str, progress=None) -> Path:
             if offset >= length:
                 offset = 0
             req = Request(URL + name, headers={"Range": f"bytes={offset}-"} if offset else {})
-            with urlopen(req, timeout=60) as response:
+            with open_asset(req, timeout=60) as response:
                 if response.status == 206:
                     if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
                         raise OSError("服务器返回的起始偏移不符")

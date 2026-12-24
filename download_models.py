@@ -7,7 +7,9 @@ from pathlib import Path
 import shutil
 import sys
 import time
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from copilot.https_client import open_asset, download_problem
 from zipfile import ZipFile
 
 from copilot.config import ROOT
@@ -24,6 +26,10 @@ MODELS = {
     SMALL_MODEL: (639_446_688, "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"),
 }
 CHUNK = 8 * 1024 ** 2
+
+
+class DownloadFailure(OSError):
+    """不携带原始 URL 的下载失败原因。"""
 
 
 def valid(path: Path, size: int, checksum: str):
@@ -51,9 +57,9 @@ def fetch(target, urls, size, checksum, progress_cb=None):
             return length
         for attempt in range(7):
             try:
-                url = urls[(attempt // 2) % len(urls)]
+                url = urls[attempt % len(urls)]
                 req = Request(url, headers={"Range": f"bytes={start}-{end}"})
-                with urlopen(req, timeout=65) as res:
+                with open_asset(req, timeout=65) as res:
                     expected = f"bytes {start}-{end}/{size}"
                     if res.status != 206 or res.headers.get("Content-Range", "").lower() != expected:
                         raise OSError("服务器分片范围错误")
@@ -62,11 +68,13 @@ def fetch(target, urls, size, checksum, progress_cb=None):
                         raise OSError("分片不完整")
                     path.write_bytes(data)
                 return length
-            except (OSError, HTTPException):
+            except (OSError, HTTPException) as exc:
                 if attempt == 6:
-                    raise OSError(f"{target.name} 分片下载失败，请检查网络或代理后重新运行以续传") from None
+                    raise DownloadFailure(download_problem(exc)) from None
                 time.sleep(1 + attempt)
 
+    if progress_cb:
+        progress_cb(f"正在下载或校验 {target.name}  0%")
     total, progress = 0, -1
     with ThreadPoolExecutor(5) as pool:
         pending = [pool.submit(get_chunk, p) for p in parts]
@@ -92,7 +100,7 @@ def fetch(target, urls, size, checksum, progress_cb=None):
         tmp.unlink()
         for p in parts:
             p.unlink()
-        raise OSError(f"{target.name} 校验失败，已拒绝安装，请重新运行")
+        raise DownloadFailure("校验失败，已拒绝安装")
     tmp.replace(target)
     for p in parts:
         p.unlink()
@@ -133,7 +141,7 @@ def install_llm(small=False, *, include_runtime=True, progress=None):
         print(f"{name} 约 {size/1e9:.2f} GB；复用已校验的运行库。", flush=True)
     ROOT.mkdir(parents=True, exist_ok=True)
     if not target.exists() and shutil.disk_usage(ROOT).free < 2*size + 350_000_000:
-        raise OSError("剩余磁盘空间不足。")
+        raise DownloadFailure("剩余磁盘空间不足")
     if include_runtime:
         runtime("cpu", progress)
         try:
@@ -185,10 +193,11 @@ def install_selected(selection, progress):
             else:
                 install_llm(key == "small", include_runtime=not runtime_ok, progress=progress)
                 runtime_ok = True
-        except (OSError, HTTPException, ValueError, RuntimeError):
-            failed.append(name)
+        except (OSError, HTTPException, ValueError, RuntimeError) as exc:
+            why = str(exc) if isinstance(exc, DownloadFailure) else download_problem(exc)
+            failed.append(f"{name}（{why}）")
     if failed:
-        raise RuntimeError("未完成 " + "、".join(failed) + "。请检查网络和磁盘空间，重新选择失败项即可重试。")
+        raise RuntimeError("未完成 " + "、".join(failed) + "。重新选择失败项即可重试。")
 
 
 def main(argv=None):

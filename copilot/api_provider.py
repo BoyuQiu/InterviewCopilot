@@ -9,6 +9,7 @@ import threading
 import time
 from urllib import request, parse
 
+from .https_client import trusted_context
 from .config import API_DEFAULT_BASE, API_DEFAULT_MODEL, API_FIRST, DEFAULTS
 
 MAX_TOKENS = 1800
@@ -213,7 +214,7 @@ class _CheckStatus(request.HTTPErrorProcessor):
 class _Transport(request.HTTPHandler, request.HTTPSHandler):
     """保留系统证书和代理支持，取消时直接中断 socket，避免 close 等待阻塞读。"""
     def __init__(self):
-        super().__init__()
+        super().__init__(context=trusted_context())
         self.stopped = threading.Event()
         self.sock = None
 

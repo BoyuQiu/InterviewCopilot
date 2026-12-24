@@ -1,9 +1,12 @@
 """通用控件与颜色。文字默认按纯文本显示。"""
 import math
+from pathlib import Path
 import qtawesome as qta
 
 # 只加载本项目使用的 Phosphor 图标，免安装版不分发其他字体。
-qta._BUNDLED_FONTS = tuple(font for font in qta._BUNDLED_FONTS if font[0] == "ph")
+# 显式传入字体目录，避免 QtAwesome 在 Windows 上安装用户字体并更新注册表。
+_qta_fonts = str(Path(qta.__file__).parent / "fonts")
+qta._BUNDLED_FONTS = tuple((*font[:3], _qta_fonts) for font in qta._BUNDLED_FONTS if font[0] == "ph")
 from PySide6.QtCore import Qt, QSize, QRectF, QPointF
 from PySide6.QtGui import QColor, QPainter, QPen, QLinearGradient, QPixmap, QIcon
 from PySide6.QtWidgets import (

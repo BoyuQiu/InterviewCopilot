@@ -5,7 +5,7 @@ import threading
 import time
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget,QFrame,QSplitter,QListWidget,QListWidgetItem,QProgressBar,
-    QMessageBox,QApplication,QDialog,QSizePolicy,QHBoxLayout,QAbstractItemView)
+    QMessageBox,QApplication,QDialog,QFileDialog,QSizePolicy,QHBoxLayout,QAbstractItemView)
 from .widgets import label, row, button, combo, column, card, edit_text
 from .pages import text_box
 from .config import STYLES, SCENES, CODING_SCENE, API_FIRST
@@ -14,7 +14,7 @@ from .storage import Interview, elapsed
 from .engine import Detector
 from .live_quality import dialect_review
 from .spoken_case import resolves_prediction
-from . import audio, web_search
+from . import audio, wav_import, web_search
 
 
 def _voice_rows(session, prefix, question):
@@ -111,7 +111,9 @@ class Live:
         b.addLayout(row(self.again,self.addition,button("依据",self.sources,"link"),None,self.cancel_button,spacing=5))
         self.split.addWidget(middle)
         right,b=card(13)
-        b.addWidget(label("实时转写","section"))
+        self.wav_button = button("导入 WAV", self.import_wav, "link")
+        self.wav_button.setToolTip("导入已授权的面试官问题。"+wav_import.FORMAT_HINT)
+        b.addLayout(row(label("实时转写","section"), None, self.wav_button))
         self.capture_state=label("音源已关闭","muted",True)
         b.addWidget(self.capture_state)
         self.volume={}
@@ -179,6 +181,7 @@ class Live:
         return 2 if self.conf["mode"]==API_FIRST and self.conf["api_auto_consent"] else 1
 
     def reset_voice_mode(self):
+        self.cancel_wav_import()
         if getattr(self,"phone_input",None):
             self.stop_phone()
         self.voice_override=None
@@ -203,6 +206,7 @@ class Live:
         self.voice_override=index
         self.voice_mode.setCurrentIndex(index)
         if index!=old:
+            self.cancel_wav_import()
             if getattr(self,"phone_input",None):
                 self.stop_phone()
             self.answer_queue[:]=[v for v in self.answer_queue if not v[1] or self.session.turns[v[0]].get("origin")!="语音识别 · 自动问答"]
@@ -302,6 +306,7 @@ class Live:
         self.hold.setChecked(False)
         for control in (self.search_button,self.hold,self.voice_mode,self.pending_btn):
             control.setVisible(not self.mock)
+        self.wav_button.setVisible(not self.mock and not coding)
         self.switch_live.setVisible(self.mock)
         self.refresh_session_title()
         self.questions.clear()
@@ -672,7 +677,7 @@ class Live:
                     self.generate("short")
 
     def insert_text(self,r):
-        who=("手机 · " if r.get("phone") else "")+("我" if r["who"]=="mic" else "对方")
+        who=("手机 · " if r.get("phone") else "WAV · " if r.get("wav") else "")+("我" if r["who"]=="mic" else "对方")
         flag = " · 普通话转写待核对" if dialect_review(r["text"]) else ""
         item=QListWidgetItem(f"{who}{flag}  {r['at']}\n{r['text']}")
         self.texts.addItem(item)
@@ -686,7 +691,7 @@ class Live:
             r["text"]=value
             if r["who"] == "system":
                 r["edited"] = True
-            who = ("手机 · " if r.get("phone") else "") + ("我" if r["who"] == "mic" else "对方")
+            who = ("手机 · " if r.get("phone") else "WAV · " if r.get("wav") else "") + ("我" if r["who"] == "mic" else "对方")
             flag = " · 普通话转写待核对" if dialect_review(value) else ""
             item.setText(f"{who}{flag}  {r['at']}\n{value}")
             if r["who"]=="mic":
@@ -748,6 +753,78 @@ class Live:
                     return
             self.ask(record["text"],False,"手动选取转写",transcript_rows=rows)
 
+    def cancel_wav_import(self):
+        token = getattr(self, "_wav_token", None)
+        if token is not None:
+            token.set()
+            self._wav_token = None
+            self.wav_button.setText("导入 WAV")
+            self.capture_state.setText("音源已关闭")
+
+    def import_wav(self):
+        if getattr(self, "_wav_token", None) is not None:
+            self.cancel_wav_import()
+            return self.notice("已取消 WAV 导入")
+        if not self.session or self.paused or self.mock or self.in_coding_session():
+            return self.notice("请先进入进行中的实时面试。")
+        if not self.conf["detect_questions"]:
+            return self.notice("请先在设置中开启语音问题识别。")
+        session, seq, route = self.session, self.audio_id, self.voice_route()
+
+        def available():
+            return (not self.closing and self.session is session and seq == self.audio_id
+                    and not self.paused and not self.mock and not self.in_coding_session()
+                    and self.conf["detect_questions"] and self.voice_route() == route
+                    and not getattr(self, "phone_input", None)
+                    and not any(btn.isChecked() for btn in self.inputs.values()))
+
+        if not available():
+            return self.notice("请先关闭麦克风、系统声音和手机收音，再导入 WAV。")
+        if not audio.ready():
+            return self.notice("请先在模型管理中下载语音转写模型。")
+        filename, _ = QFileDialog.getOpenFileName(self, "导入已获授权的面试官问题", "", "WAV 音频 (*.wav)")
+        if not filename or not available():
+            return
+        scope = ("识别出的问题将进入待答列表。", "识别出的问题将自动在本机回答。",
+                 "问题、相关上下文和命中资料将自动发送到已配置的 API。")[route]
+        if QMessageBox.question(self, "授权导入 WAV",
+                "仅导入已获授权的面试官提问。所有语音均按对方发言处理，不区分说话人。\n"
+                "音频仅在本机识别，不复制或上传原文件。转写会保存在面试记录中。\n"
+                + scope + "手动生成及复盘按当前模型设置处理。\n\n确认已获得许可并继续吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes or not available():
+            return
+
+        token = self._wav_token = threading.Event()
+        self.wav_button.setText("取消导入")
+        self.capture_state.setText("正在本机识别 WAV…")
+        options = (self.conf["hotwords"], session.job, max(250, min(2000, self.conf["silence_ms"])) / 1000)
+
+        def work():
+            return wav_import.decode_wav(filename, *options, stopped=lambda: (
+                token.is_set() or self.closing or self.audio_id != seq))
+
+        def finish(results, error=""):
+            if self._wav_token is not token:
+                return
+            self.cancel_wav_import()
+            if not available():
+                return self.notice("会话、音源或回答设置已变化，已放弃本次导入。")
+            if error or not results:
+                return self.notice(error or "未识别到语音。请检查音量或选择其他 WAV。")
+            # 独立文件不拼接上一音源的残句。保留文件内的停顿和完整分题链路。
+            self.detector = Detector(domain=session.job, hotwords=session.hotwords)
+            start = audio.clock() - results[-1][2]
+            before = len(session.turns)
+            for text, ms, offset in results:
+                if not available():
+                    return
+                self.transcribed("system", text, True, ms, start + offset, wav=True)
+            count = len(session.turns) - before
+            self.notice(f"已导入 {len(results)} 段 WAV 转写，新增 {count} 道问题。"
+                        + ("" if count else "可选中转写，手动作为问题。"))
+
+        self.background(work, finish, lambda msg: finish([], msg))
+
     def toggle_audio(self,k):
         btn=self.inputs[k]
         if not self.session or self.in_coding_session():
@@ -786,6 +863,7 @@ class Live:
         self.capture()
 
     def capture(self):
+        self.cancel_wav_import()
         self.audio_id+=1
         self.mic_turn=None
         self.detector=Detector(domain=getattr(self.session,"job","") if self.session else "",
@@ -826,7 +904,7 @@ class Live:
         self.shutdown_audio()
         self.notice(msg)
 
-    def transcribed(self,source,text,final,ms,started=None,phone=False):
+    def transcribed(self,source,text,final,ms,started=None,phone=False,wav=False):
         if not self.session or self.paused or self.in_coding_session():
             return
         # 本机两路按同一采集时钟归题。暂定口述可能比上一句系统终稿先到，
@@ -848,6 +926,8 @@ class Live:
             self.session.record(source,text)
             if phone:
                 self.session.transcript[-1]["phone"]=True
+            if wav:
+                self.session.transcript[-1]["wav"]=True
             if source=="mic":
                 self.session.transcript[-1]["turn"]=self.mic_turn
                 self.mic_turn=None

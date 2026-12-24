@@ -81,3 +81,9 @@
 !/verify_windows.ps1
 !/scripts/make_portable.py
 !/docs/WINDOWS.md
+!/copilot/wav_import.py
+!/tests/test_wav_import.py
+!/tests/test_wav_topics.py
+!/tests/test_local_request.py
+!/copilot/https_client.py
+!/tests/test_general_followup.py

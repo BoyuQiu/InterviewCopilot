@@ -1,11 +1,11 @@
 # Interview Copilot · Windows 免安装版
 
-Windows 10 / 11 x64  |  v0.1.0-beta.3
+Windows 10 / 11 x64  |  v0.1.0-beta.4
 
 ## 开始使用
 
-1. 完整解压 ZIP 到普通文件夹，例如 D:\Apps。不要从压缩包预览窗口运行。
-2. 双击 InterviewCopilotPractice.exe。请保留同级的 _internal 目录。无需安装 Python、pip、Qt 或其他 Python 依赖。
+1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.4/InterviewCopilot-0.1.0-beta.4-windows-x64.zip)，对照发布页核对文件的 SHA-256，然后完整解压到普通文件夹，例如 `D:\Apps`。不要从压缩包预览窗口运行。
+2. 双击 `InterviewCopilotPractice.exe`。请保留同级的 `_internal` 目录。无需安装 Python、pip、Qt 或其他 Python 依赖。
 3. 首次启动可先进入首页。文字题和截图 OCR 不需要语音模型。生成回答前，在「模型管理」里选择以下任一方式。
 
 - 使用 API。填写支持 Chat Completions 的 HTTPS 地址、服务商提供的模型名和自己的密钥。点「测试连接」，成功后保存。API 优先模式会向所选服务发送题目及回答需要的相关材料，可能产生费用。
@@ -18,6 +18,17 @@ Windows 10 / 11 x64  |  v0.1.0-beta.3
 - 免安装版仍将设置、模型、练习记录保存在当前用户的 %LOCALAPPDATA%\InterviewCopilot。旧版资料与设置会复用。请勿把该目录分享给他人。将程序文件夹移走不会自动清除这些数据。
 - 此包不含服务账号、语音权重和本地问答权重。内置截图 OCR 所需的资源。联网下载模型前，请阅读 THIRD_PARTY_NOTICES.md 的来源及许可说明。
 
+## 没有录音设备时导入 WAV
+
+1. 先安装「语音转写」。在「设置 → 声音与转写」勾选「从系统声音中识别问题，加入问题列表」并保存。这个开关也控制文件分题，无需打开系统回环。
+2. 进入「实时面试 → 进入实时辅助」，保持会话进行中，关闭麦克风、系统声音和手机收音。先在「问题列表」下选择「按需回答」。
+3. 在右侧「实时转写」点「导入 WAV」。如处于紧凑视图，先点「展开」。每次选择一个已获授权的提问片段，核对授权框中的处理方式，再确认。
+4. 检查标为「WAV · 对方」的转写和左侧问题列表。只看转写、分题无需问答模型或 API。需要回答时先核对「思考回复」，然后选题点「生成简答」。
+
+文件须为 **16 位无压缩 PCM WAV，单声道或双声道，8–96 kHz，时长不超过 2 分钟，大小不超过 64 MiB**。所有声音都算作对方发言，双声道也不会分离双方。请先截取提问，避免导入整场对话。导入时可点「取消导入」。
+
+程序在本机读取音频，不复制或上传原文件。转写会保存到本机记录。**「自动 · API」可直接发送问题、相关对话和命中资料。「按需回答」和「自动 · 本地」只控制自动语音答题。** 手动提问、确认修正问题和复盘仍按当前模型设置处理，可能外发文字。只想本机处理时，请选「本地免费」，并关闭联网查询和手机伴读。
+
 ## 常见问题
 
 若出现缺少 DLL 或模块的提示，请检查是否已完整解压，核对 ZIP 校验值，再检查安全软件提示。当前 Windows 构建未做代码签名，系统可能提示未知发布者。请仅从官方仓库获取，不要关闭系统安全防护。
@@ -25,7 +36,7 @@ Windows 10 / 11 x64  |  v0.1.0-beta.3
 ## 源码与许可
 
 本项目采用 GNU AGPL 第 3 版。随包附 LICENSE 及第三方许可。应用对应源代码、编译脚本和模型使用说明可从本次发布页获取。
-https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.3
+[v0.1.0-beta.4 发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.4)
 
 本版本动态使用 Qt 6.12.1、PySide6 和 Shiboken6（LGPLv3），可替换和调试。对应源码见同版 Qt-6.12.1-corresponding-source.zip，详见 notices/QT-NOTICES.md。
 GEOS、Shapely 及 SoXR 对应源码见同版 Native-LGPL-Sources.zip。其他组件的许可和源码见 notices 及 THIRD_PARTY_NOTICES.md。

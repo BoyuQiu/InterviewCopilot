@@ -117,7 +117,7 @@ class Channel:
         self._dominant = None
         return mixed
 
-    def process(self, raw, timestamp):
+    def process(self, raw, timestamp, *, auto_gain=True):
         self.last_frame = timestamp
         self.padded = False
         samples = np.frombuffer(raw, dtype="<i2").reshape(-1, self.channels)
@@ -125,7 +125,8 @@ class Channel:
         level = min(1.0, float(np.sqrt(np.mean(samples * samples))) * 6)
         # 电平表仍显示输入。仅调节送往重采样器的帧，安静底噪和强信号不放大。
         peak = float(np.max(np.abs(samples), initial=0))
-        if 0.001 < peak < 0.58:
+        # 导入文件保留原始动态范围，避免逐帧增益放大停顿并改变 VAD 断点。
+        if auto_gain and 0.001 < peak < 0.58:
             samples *= min(5.0, 0.58 / peak)
         return level, self.segmenter.feed(self.resampler.resample_chunk(samples))
 

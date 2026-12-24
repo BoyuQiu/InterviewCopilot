@@ -4,7 +4,7 @@
 
 [快速开始](#快速开始) · [使用指南](docs/GUIDE.md) · [隐私与安全](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
 
-**[下载 Windows 免安装版 · x64](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-windows-x64.zip)** · [全部发布文件及校验值](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.3)
+**[下载 Windows 免安装版 · x64](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.4/InterviewCopilot-0.1.0-beta.4-windows-x64.zip)** · [全部发布文件及校验值](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.4)
 
 Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 
@@ -15,6 +15,7 @@ Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 | 想做什么 | 从哪里开始 | 用到的材料 |
 | --- | --- | --- |
 | 和同学练问答，查看刚才的追问 | **实时面试** → 进入实时辅助 | 键盘输入或经授权的本机转写，可检索当前简历和项目资料 |
+| 没有麦克风或系统回环，想练一段录好的提问 | **实时面试** → 进入实时辅助 → 导入 WAV | 已获授权的提问片段，最长 2 分钟，全部按对方发言处理 |
 | 让助手当面试官，练习项目深挖 | **模拟面试** → 开始模拟面试 | 岗位、练习类型和当前资料 |
 | 练算法题，核对输入输出和边界 | **编程笔试** → 输入文字或导入图片 | 当前题面和语言要求，独立于简历、知识库及面试对话 |
 
@@ -24,16 +25,18 @@ Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 
 ### 直接使用 Windows 免安装版
 
-1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-windows-x64.zip)，完整解压。保留 `_internal` 文件夹，双击 **`InterviewCopilotPractice.exe`**。无需安装 Python，首次启动不会自动下载问答或语音模型。
+1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.4/InterviewCopilot-0.1.0-beta.4-windows-x64.zip)，完整解压。保留 `_internal` 文件夹，双击 **`InterviewCopilotPractice.exe`**。无需安装 Python，首次启动不会自动下载问答或语音模型。
 2. 有自己的服务就点「配置 API」，测试并保存。想本地回答就点「选择本地模型」，下载 0.6B 或 4B，随后在「思考回复」选择「本地免费」。
 3. 需要语音时可单独下载「语音转写」。截图 OCR 已随包提供。详细说明见[免安装版指南](docs/WINDOWS.md)。
+
+**只想看转写和分题？** 装好语音模型后，关闭所有音源，在实时辅助中选择「按需回答」，再[导入 WAV](docs/GUIDE.md#导入-wav)。无需配置问答服务。程序不上传原文件，转写会保存到练习记录。请在手动提问或复盘前核对模型设置，这些操作可能向 API 发送相关文字和资料。
 
 免安装版未做代码签名。请从上方发布页获取，核对 SHA-256。应用会将资料、设置和选装模型写入 `%LOCALAPPDATA%\InterviewCopilot`，已有旧版时请先备份并检查设置。
 
 ### 从源码运行
 
 1. 安装 [Python 3.12 x64](https://www.python.org/downloads/windows/)，保留安装器提供的 Python 启动器（`py.exe`）。
-2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
+2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.4/InterviewCopilot-0.1.0-beta.4-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
 3. 打开含 `main.py` 的文件夹，双击 **`install.bat`**。它会创建独立 Python 环境，安装依赖，执行单元测试和桌面启动自检。第一次安装需要联网，请等待检查结束。
 4. 双击 **`start.bat`** 启动，以后直接用它打开应用。更新源码后请重新运行 `install.bat`。
 

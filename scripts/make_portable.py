@@ -77,7 +77,13 @@ def archive(folder, notices, zip_path):
                     raise ValueError("Linked release input")
                 relative = path.relative_to(origin)
                 if path.suffix.lower() in {".db", ".sqlite3", ".gguf", ".wav", ".key", ".pem", ".log"}:
-                    raise ValueError("Data files are forbidden in this package")
+                    if prefix or relative.as_posix() != "_internal/certifi/cacert.pem":
+                        raise ValueError("Data files are forbidden in this package")
+                    # 只允许本次构建所用 Certifi 原始公共根证书集合。
+                    import certifi
+                    data = path.read_bytes()
+                    if data != Path(certifi.where()).read_bytes() or b"PRIVATE KEY" in data:
+                        raise ValueError("Unexpected certificate bundle")
                 package.write(path, "InterviewCopilot/" + prefix + relative.as_posix())
 
 

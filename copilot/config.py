@@ -52,7 +52,7 @@ DEFAULTS = dict(show_keys=False,prev_q="Alt+Up",next_q="Alt+Down",page_up="Alt+P
                 mask_titles=False, interview_scene=SCENES[0],
                 stealth=False,
                 tts_enabled=False, tts_auto=True, voice=-1, tts_rate=0, tts_volume=100,
-                float_alpha=0.92, main_alpha=0.88, companion_remote=False, global_keys=False,
+                float_alpha=0.92, main_alpha=1.0, companion_remote=False, global_keys=False,
                 api_base=API_DEFAULT_BASE, api_key="",
                 api_model=API_DEFAULT_MODEL, api_routing_version=ROUTING_VERSION,
                 api_first_timeout=8, api_total_timeout=90,
