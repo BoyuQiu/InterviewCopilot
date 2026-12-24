@@ -8,7 +8,7 @@
 
 免安装包附带 Python、Qt、文档解析、语音与图像处理运行库，以及图片文字识别用的三份 RapidOCR 权重。用户可单独选择安装语音模型与问答模型。随包的 `notices/QT-NOTICES.md`、`notices/licenses/NOTICE.md` 和 `notices/PDF.md` 列有分发版本、版权、原始许可证、对应源码与替换说明。
 
-在[同版发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.8)获取应用源码及构建脚本。`Qt-6.12.1-corresponding-source.zip` 对应 Qt、PySide6 和 Shiboken6，`Native-LGPL-Sources.zip` 对应 GEOS、Shapely 和 SoXR。你可在许可允许范围内修改、重建和调试这些组件。
+在[同版发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.9)获取应用源码及构建脚本。`Qt-6.12.1-corresponding-source.zip` 对应 Qt、PySide6 和 Shiboken6，`Native-LGPL-Sources.zip` 对应 GEOS、Shapely 和 SoXR。你可在许可允许范围内修改、重建和调试这些组件。
 
 PDF 提取使用 [PyMuPDF 2.3 源码](https://files.pythonhosted.org/packages/55/d5/4e1626771ae35ac35e5b26672fbd1e599b7aac6d57697136bc0336bbd61d/pymupdf-2.3.tar.gz) 及 [MuPDF 1.28.7 源码](https://github.com/ArtifexSoftware/mupdf-downloads/releases/download/1.28.7/mupdf-1.28.7-source.tar.gz)，适用 GNU AGPL 第 3 版。应用未使用表格及布局检测，其可选布局权重未打入免安装包。
 

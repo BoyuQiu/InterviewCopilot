@@ -196,6 +196,39 @@ def _rescore_subject(result, pcm):
     return result
 
 
+def _review_constraint(result, pcm):
+    """只对候选明确的残损条件问句，变速 5% 再核对发射帧与停顿。"""
+    try:
+        candidate = acoustic._conditional_candidate(result)
+        if candidate is None:
+            return result
+        proposed, start, who, ask = candidate
+        import soxr
+        changed = soxr.resample(np.asarray(pcm, dtype=np.float32), RATE, RATE * 1.05, quality="MQ")
+        scores, tokens = _score_frames(changed)
+        ids = scores.argmax(axis=1)
+        indices = np.flatnonzero((ids != 0) & np.r_[True, ids[1:] != ids[:-1]])
+        spans = [(i, tokens[ids[i]].lstrip("▁")) for i in indices
+                 if not tokens[ids[i]].startswith("<|") and tokens[ids[i]] != "▁"]
+        if (len(spans) != len(result) or "".join(ch for _,ch in spans) != result
+                or spans[who][0] - spans[who-1][0] < 6):
+            return result
+        for j, ch in enumerate(proposed):
+            if ch == result[j]:
+                continue
+            frame, _ = spans[j]
+            row = scores[frame]
+            limit, gap = (4, 6.) if start <= j < who else (2, 4.5 if j == ask else 3.)
+            if not any(tokens[k].lstrip("▁") == ch and row.max() - row[k] <= gap
+                       for k in np.argpartition(row, -limit)[-limit:]):
+                return result
+        result.constraint = proposed, start
+    except Exception:
+        # 可选复核失败时，仍由原有链路决定是否需人工核对。
+        pass
+    return result
+
+
 def recognize(samples):
     with _decode_lock:
         model = recognizer()
@@ -209,7 +242,8 @@ def recognize(samples):
                 if _same_topic(first, second):
                     first = second
                     break
-        return _rescore_letter(first, samples) or _rescore_subject(acoustic.review(first, samples), samples)
+        result = _rescore_letter(first, samples) or _rescore_subject(acoustic.review(first, samples), samples)
+        return _review_constraint(acoustic.review_terms(result, samples, _score_frames), samples)
 
 
 class Terminology:
@@ -287,7 +321,8 @@ class Terminology:
                 turns.clear()
             recent = " ".join(tag for when, tag in turns if tag and 0 <= now - when < 12)
             topic = acoustic.topic(text)
-            text = acoustic.select(text, self.domain, self.user_keys, recent)
+            selected = acoustic.select(text, self.domain, self.user_keys, recent)
+            text = acoustic._confirmed_constraint(text, selected, recent, self.user_keys)
             turns.append((now, topic))
         text = re.sub(r"<\|[^|]*\|>", "", text).strip()
         protected = []

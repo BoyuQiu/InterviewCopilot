@@ -45,6 +45,7 @@ class WavReader(unittest.TestCase):
         silent_wav(self.file)
         self.file.write_bytes(self.file.read_bytes()[:-1])
         with patch.object(audio, "ready", return_value=True), patch.object(audio, "Channel") as channel:
+            channel.return_value.block_frames.return_value = 1102
             channel.return_value.process.return_value = (0, [])
             with self.assertRaisesRegex(ValueError, "不完整"):
                 self.read()
@@ -59,6 +60,26 @@ class WavReader(unittest.TestCase):
             unchanged = factory.return_value.resample_chunk.call_args.args[0]
             self.assertAlmostEqual(float(unchanged[0]), 1024 / 32768)
             self.assertGreater(float(boosted[0]), float(unchanged[0]))
+
+    def test_wav_and_live_receive_the_same_frames_and_gain(self):
+        import numpy as np
+        frames = np.repeat(np.array([130, 380, 31000, 500], dtype="<i2"), 451)
+        with wave.open(str(self.file), "wb") as output:
+            output.setparams((1, 2, 16000, 0, "NONE", ""))
+            output.writeframes(frames.tobytes())
+        with patch.object(audio, "ready", return_value=True), patch.object(audio, "Segmenter") as vad:
+            vad.return_value.feed.return_value = []
+            vad.return_value.finish.return_value = []
+            self.read()
+            chunks = [call.args[0] for call in vad.return_value.feed.call_args_list]
+            vad.reset_mock()
+            live = audio.Channel(16000, 1)
+            for offset in range(0, len(frames), 400):
+                live.process(frames[offset:offset+400].tobytes(), offset / 16000)
+            reference = vad.return_value.feed.call_args_list
+            self.assertEqual(len(chunks), len(reference))
+            for piece, call in zip(chunks, reference):
+                np.testing.assert_array_equal(piece, call.args[0])
 
     def test_final_segment_flush_and_term_correction(self):
         silent_wav(self.file)

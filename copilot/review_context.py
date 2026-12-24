@@ -80,6 +80,8 @@ def rebuild_turns(session, detector):
                 now = max(now, previous)
         previous = now
         if row["who"] == "system":
+            if detector.extend_decision(session, index, now):
+                continue
             for question in detector.feed_many(row["text"], now=now):
                 if session.turns and resolves_prediction(session.turns[-1], question):
                     session.turns[-1]["q"] = question

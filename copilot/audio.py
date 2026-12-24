@@ -90,6 +90,11 @@ class EchoFilter:
 class Channel:
     """设备原生速率的有符号 16 位 PCM 转为单声道连续 16 kHz 音频。"""
 
+    @staticmethod
+    def block_frames(rate):
+        """设备与离线回放使用相同增益窗口。"""
+        return rate // 40
+
     def __init__(self, rate, channels, silence=END_SILENCE):
         self.channels = channels
         self.resampler = soxr.ResampleStream(rate, RATE, 1, quality="MQ")
@@ -125,7 +130,7 @@ class Channel:
         level = min(1.0, float(np.sqrt(np.mean(samples * samples))) * 6)
         # 电平表仍显示输入。仅调节送往重采样器的帧，安静底噪和强信号不放大。
         peak = float(np.max(np.abs(samples), initial=0))
-        # 导入文件保留原始动态范围，避免逐帧增益放大停顿并改变 VAD 断点。
+        # 在重采样前处理。回放和设备必须使用相同的分帧与增益，避免改变 VAD 断点。
         if auto_gain and 0.001 < peak < 0.58:
             samples *= min(5.0, 0.58 / peak)
         return level, self.segmenter.feed(self.resampler.resample_chunk(samples))
@@ -258,7 +263,7 @@ class AudioEngine:
                         self._startup.put("")
                         return
                     streams.append(pa.open(input=True, input_device_index=index, channels=width,
-                                           rate=rate, format=audio.paInt16, frames_per_buffer=rate // 40,
+                                           rate=rate, format=audio.paInt16, frames_per_buffer=Channel.block_frames(rate),
                                            stream_callback=self._callback(source), start=False))
                 for stream in streams:
                     if self._stop.is_set() or self.cancelled():

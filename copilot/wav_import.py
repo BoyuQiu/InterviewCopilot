@@ -57,13 +57,13 @@ def decode_wav(filename, hotwords, domain, silence, stopped):
                 results = []
                 offset = 0
                 while not stopped():
-                    size = min(rate // 32, frames - offset)
+                    size = min(channel.block_frames(rate), frames - offset)
                     if size:
                         data = wav.readframes(size)
                         if len(data) != size * channels * 2:
                             raise ValueError("WAV 音频不完整，请重新导出文件。")
                         offset += size
-                        _, pieces = channel.process(data, offset / rate, auto_gain=False)
+                        _, pieces = channel.process(data, offset / rate)
                     else:
                         # 文件末尾可能没有静音，须冲出重采样器与 VAD 中的最后一句。
                         pieces = channel.finish_gap(offset / rate + channel.gap + 1)

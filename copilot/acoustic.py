@@ -258,7 +258,7 @@ def review(text, pcm):
 
 
 # 只有标准词，没有易错字映射。岗位限定领域，短词还须有相邻术语或两个模型分歧。
-_ALGORITHM = re.compile(r"数据结构|数组|链表|哈希表|遍历|下标|排序|查找|排好.{0,4}(?:数据|元素|整数|数列)")
+_ALGORITHM = re.compile(r"数据结构|数组|链表|哈希表|遍历|下标|排序|查找|排好.{0,4}(?:数据|元素|整数|数列)|排好序.{0,12}(?:搜|找|查)")
 _SQL = re.compile(r"数据库|索引|主键|外键|查询|数据表|(?:每一?|某一?|多)列|表.{0,4}(?:写入|更新|插入|删除)")
 _DOMAIN = re.compile(
     r"嵌入式|算法|电子|通信|硬件|电路|单片机|传感器|芯片|红外|信号处理|波特率|校验|接收线|"
@@ -405,6 +405,150 @@ def _noun_in_context(raw, other, choices):
     return edits.pop() if len(edits) == 1 else raw
 
 
+# 从通用问句的三个语法位置找候选。只在原动作和结尾都未识别成功时才额外解码。
+_CONDITIONAL = re.compile(
+    r"^(?:那)?(?:如果|假如|要是)(?:不想|不能|不允许|不希望|禁止|避免)"
+    r".{1,16}?(?P<method>[一-鿿]{2})(?P<speaker>(?:你们?|您|大家)(?:会|可以|应该|要|打算|能|一般|通常)*)"
+    r"(?P<question>[一-鿿]{2})(?P<action>[一-鿿]{2})$")
+_WAIT_ACTIONS = ("等待", "阻塞", "延时", "轮询", "忙等", "休眠", "挂起")
+_ASK_ACTIONS = ("处理", "实现", "解决", "替代", "改进")
+
+
+def _conditional_candidate(result):
+    """只考虑两模型在技术对象、条件动作、结尾动作上均有分歧的破碎终稿。"""
+    if not isinstance(result, Hypotheses) or not result.alternatives or getattr(result, "mixed", None):
+        return None
+    raw, best, choices = str(result), result.best, result.alternatives
+    m = _CONDITIONAL.fullmatch(raw)
+    if not m or len(best) != len(raw) or len(choices) != len(raw):
+        return None
+    start, who, ask = m.start("method"), m.start("speaker"), m.start("question")
+    if (m["method"] in _WAIT_ACTIONS or m["action"] in _ASK_ACTIONS
+            or best[-2:] not in _ASK_ACTIONS or m["speaker"] != best[who:ask]
+            or m["method"] == best[start:who] or raw[ask:ask+2] != best[ask:ask+2]
+            or _PROTECTED.search(raw[start:who] + raw[-2:] + best[start:who] + best[-2:])):
+        return None
+    # 只允许副模型首选中的一个技术词校正，已有否定、数值、问词等保留。
+    differences = [i for i in range(start) if raw[i] != best[i]]
+    if len(differences) != 1 or _PROTECTED.search(raw[differences[0]] + best[differences[0]]):
+        return None
+    if not any(best[:start].find(word) <= differences[0] < best[:start].find(word)+len(word)
+               for _, words in _LEXICON for word in words if word in best[:start]):
+        return None
+    methods = []
+    for method in _WAIT_ACTIONS:
+        ranks = [choices[start+j].get(ch, (99, 99.)) for j, ch in enumerate(method)]
+        if min(i for i, _ in ranks) == 0 and max(i for i, _ in ranks) <= 5 and sum(g for _, g in ranks) <= 9.:
+            methods.append(method)
+    if len(methods) != 1:
+        return None
+    questions = []
+    for question in ("怎么", "如何", "怎样"):
+        if (sum(a != b for a, b in zip(m["question"], question)) == 1
+                and all(choices[ask+j].get(ch, (99, 99.))[0] <= 1 for j, ch in enumerate(question))
+                and not any(a != b and _PROTECTED.search(a) for a, b in zip(m["question"], question))):
+            questions.append(question)
+    if len(questions) != 1:
+        return None
+    proposed = best[:start] + methods[0] + m["speaker"] + questions[0] + best[-2:]
+    # 与判题器采用同一约束，不为个人经历或意向恢复问句。
+    from .engine import _method_constraint
+    if not _method_constraint(proposed):
+        return None
+    return proposed, start, who, ask
+
+
+def _confirmed_constraint(result, selected, recent, protected):
+    evidence = getattr(result, "constraint", None)
+    if not evidence or not recent or any(w in result for w in protected):
+        return selected
+    proposed, start = evidence
+    # 原有术语重排与副模型独立认同情境，且同一声道的上文给出了相关主题。
+    if selected[:start] != proposed[:start] or selected[start:] != result[start:]:
+        return selected
+    if not any(cue.search(recent) and any(word in selected[:start] for word in words)
+               for cue, words in _LEXICON):
+        return selected
+    return proposed
+
+
+
+def _term_proposals(raw, other, choices):
+    """只提出可对齐的短术语，改动的每个字还要经过主模型发射帧复核。"""
+    # 比较顺序位置时，副模型有时会多读结构助词。仅允许这一处插入，
+    # 不能把原文已有的方向词反转，不能用词表补出任何方向。
+    for match in re.finditer("最([左右前后])(?:边|侧|端|面)", other):
+        k, end = match.start(1), match.end()
+        aligned = other
+        if len(other) == len(raw) + 1 and other[end:end+1] == "的":
+            aligned = other[:end] + other[end+1:]
+        if (len(aligned) == len(raw) and raw[k] not in "左右前后上下两内外东南西北旁"
+                and raw[:k] == aligned[:k] and raw[k+1:] == aligned[k+1:]
+                and re.search("相同|重复|相等|下标|索引|位置|查找", raw)
+                and min((g for r,g in choices[k].values() if r), default=0) >= 4.):
+            yield aligned, True, 2, 2.
+    if len(raw) != len(other):
+        return
+    # 双模型同意名词的边界。只有技术语境才允许使用通用名称。
+    for word, cue, needs_algorithm in (
+        ("单片机", r"电机|电源|启动|重启|复位|引脚|固件|烧录", False),
+        ("存储空间", r"空间", True),
+    ):
+        for match in re.finditer(word[-2:], raw):
+            end = match.end()
+            start = end - len(word)
+            if (start < 0 or raw[start:end] == word or not re.search(cue, raw)
+                    or raw[start:end] == other[start:end]
+                    or re.search("双|多|内存|磁盘|额外|剩余|可用|地址|栈|堆|缓存|临时", raw[start:end])):
+                continue
+            scores = [choices[start+i].get(ch, (99, 99.)) for i,ch in enumerate(word)]
+            if (max(r for r,_ in scores) < 15 and max(g for _,g in scores) <= 6.
+                    and sum(g for _,g in scores) < 15.):
+                yield raw[:start] + word + raw[end:], needs_algorithm, 5, 3.
+    # 比较关系由副模型逐字给出，限定两个对象间的关系，保留数字和否定词。
+    if re.search("相交|相等|比较|重复|相同|节点|链表|指针|元素", raw):
+        for m in re.finditer(r"的(值|键|地址|内容)(一样|相同|相等|一致)", other):
+            i, j = m.span()
+            if (raw[i] == "的" and raw[i:j] != m[0]
+                    and not re.match("的(?:值|键|地址|内容)(?:一样|相同|相等|一致)", raw[i:j])
+                    and sum(a != b for a,b in zip(raw[i:j], m[0])) <= 2
+                    and raw[j:j+1] == other[j:j+1]
+                    and all(min((g for r,g in row.values() if r), default=0) >= 1.
+                            for row in choices[i:j])):
+                yield raw[:i] + m[0] + raw[j:], True, 9, 6.
+
+
+def review_terms(result, pcm, score_frames):
+    """按需复核终稿，只有两模型分别支持时才保留一个备选。不保存语音。"""
+    if (not isinstance(result, Hypotheses) or not result.alternatives
+            or not re.fullmatch("[一-鿿]+", result)):
+        return result
+    try:
+        proposals = list(_term_proposals(str(result), result.best, result.alternatives))
+        if len(proposals) != 1:
+            return result
+        proposed, algorithm, rank, gap = proposals[0]
+        edits = [(i, b) for i, (a,b) in enumerate(zip(result, proposed)) if a != b]
+        if not edits or any(_PROTECTED.search(result[i]+ch+result.best[i]) for i,ch in edits):
+            return result
+        scores, tokens = score_frames(pcm)
+        ids = scores.argmax(axis=1)
+        indices = np.flatnonzero((ids != 0) & np.r_[True, ids[1:] != ids[:-1]])
+        spans = [(i, tokens[ids[i]].lstrip("▁")) for i in indices
+                 if not tokens[ids[i]].startswith("<|") and tokens[ids[i]] != "▁"]
+        if len(spans) != len(result) or any(spans[i][1] != result[i] for i,_ in edits):
+            return result
+        for i, ch in edits:
+            row = scores[spans[i][0]]
+            if not any(tokens[k].lstrip("▁") == ch and row.max()-row[k] <= gap
+                       for k in np.argpartition(row, -rank-1)[-rank-1:]):
+                return result
+        result.term = proposed, algorithm
+    except Exception:
+        pass
+    return result
+
+
 def select(text, domain="", protected=(), recent=""):
     if not isinstance(text, Hypotheses):
         return text
@@ -417,6 +561,10 @@ def select(text, domain="", protected=(), recent=""):
         recent = getattr(text, "nearby_topic", "")
     if any(word in raw for word in protected):
         return raw
+    if getattr(text, "term", None):
+        proposed, algorithm = text.term
+        if not algorithm or "数据结构" in recent or _ALGORITHM.search(raw):
+            return proposed
     if len(other) != len(raw):
         # 只采纳有真实尾音、前文逐字相同、解码器首选且明显领先的末尾问词。
         if (other == raw + "吗" and not raw.endswith(("吗", "嘛", "呢", "么"))

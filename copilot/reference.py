@@ -55,7 +55,19 @@ _WDT = (r"看门狗|(?<![a-z])(?:[TIW]?WDT|[IW]WDG|watchdog)(?![a-z])|"
 _ADC = r"(?<![a-z])ADC(?![a-z])|模数转换|模数采样|模拟信号|采样定理|奈奎斯特|抗混叠"
 _BUTTON = r"按键|按钮|触点|机械开关|按下.{0,4}(?:松开|释放)"
 _BOUNCE = r"消抖|去抖|防抖|抖动|弹跳|毛刺|连击|误触发|重复触发|触发.{0,4}次|按一次.{0,6}(?:次|多|重复)"
+_ISR = r"(?:中断|ISR\s*)(?:服务(?:函数|程序)?|处理函数|回调)?(?:里|中|内)?"
+_NO_WAIT = r"(?:不想|不能|不可|不允许|不要|不希望|禁止|避免)"
+_ISR_LIMIT = (rf"(?:{_NO_WAIT}(?:在|让)?\s*{_ISR}|{_ISR}{_NO_WAIT})"
+              r"(?:用|做|调用)?(?:忙等|等待|延时|延迟|阻塞|delay)")
+_ISR_FOLLOW = rf"^(?:那(?:么)?|如果|要是|假如|请问|在|我|[，,\s])*{_ISR_LIMIT}"
 _HARDWARE = r"硬件|施密特|(?<![a-z])RC(?![a-z])|消抖电路"
+_IMAGE = r"(?:图像|图片|照片|位图|原图|截图|图标|相片|画面)"
+_DOWNSCALE = r"(?:下采样|降采样|缩小|缩图)"
+_FINE_DETAIL = r"小字|文字|细节|笔画|字号|字形|纹理|细线|清晰度|可读性|锐化"
+_K = r"(?:[1-9]\d*|[一二三四五六七八九十百千万两]+|k)"
+_TOP_K = (rf"(?<![a-z])top[ _-]*{_K}(?![a-z\d])|最[大小高低]的?{_K}(?:个|条|项|名|位|行)|"
+          rf"前{_K}(?:项|条|名|位|个).{{0,8}}(?:数值|数据|分数|记录|元素)|第{_K}[大小]")
+_TIES = r"并列|同分|同名次|名次相同|相同的值|分数相同|相等的元素|重复值"
 _BJT = r"三极管|双极型晶体管|(?<![a-z])(?:BJT|NPN|PNP)(?![a-z])"
 _MOS = r"(?<![a-z])(?:[NP]?MOS\s*(?:FET|管)|[NP]MOS)(?![a-z])|绝缘栅场效应管"
 _ADI = "https://www.analog.com/"
@@ -77,13 +89,26 @@ _CONCEPTS = (
      "锁顺序与等待", "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS",
      "两个执行单元各持一把锁再等对方的锁，就会循环等待。所有路径都按同一全局顺序拿锁，可避免这类死锁。"
      "若持锁者迟迟不释放，仍会阻塞，应缩短临界区，检查异常路径是否释放锁，设定超时并安全回退。"),
-    (r"HTTP|If-Range|Content-Range|分段下载|断点续传|下载.{0,16}(?:断网|中断|超时|重连)",
-     r"范围|区间|断网|中断|断点|分段|续传|Range|206|ETag",
-     r"换掉|更新|替换|改变|版本|有效|修改|分段|续传|重下|校验|一致|支持",
+    (r"HTTP|If-Range|Content-Range|分段下载|断点续传|下载.{0,16}(?:断网|中断|断开|超时|重连|续下)",
+     r"范围请求|区间请求|字节范围|下载.{0,16}(?:断网|中断|断开|超时|重连|续下)|断点|分段下载|续传|Range|206",
+     r"换掉|更新|替换|改变|版本|有效|修改|分段|续传|重下|校验|一致|支持|ETag|206",
      "HTTP 范围请求语义", "https://www.rfc-editor.org/rfc/rfc9110.html#section-14",
-     "若使用 HTTP，Range 适用于 GET。Accept-Ranges 是提示，缺少它不代表不支持。"
-     "范围请求可能被忽略，200 表示整份响应，不能接在旧文件后，也不能单凭它断定资源变化。"
-     "单段 206 要核对 Content-Range 和偏移。If-Range 使用实体标签时要求强 ETag。"),
+     "若用 HTTP，N 为已连续保存的字节数。GET 带 Range: bytes=N-，可用原强 ETag 作 If-Range。"
+     "仅在版本一致且单段 206 的 Content-Range 起点为 N 时追加。200 整份另写，不能推断版本变化或不支持。"
+     "Accept-Ranges 仅是提示。"),
+    (rf"{_IMAGE}.{{0,12}}{_DOWNSCALE}|{_DOWNSCALE}.{{0,12}}{_IMAGE}|缩略图|(?:降低|调低)分辨率",
+     _FINE_DETAIL, _FINE_DETAIL,
+     "缩图与细节保留", "https://scikit-image.org/docs/stable/api/skimage.transform.html#skimage.transform.resize",
+     "缩图前按目标采样率低通抗混叠，再重采样。过度平滑会合并细线，按最终显示尺寸检查笔画能否分辨。"
+     "从原图生成目标图，必要时减小缩小幅度或单独展示局部。位图插值放大再缩回不增加原始信息，"
+     "锐化也不能恢复丢失的细节。没有通用的字号或逐级缩放倍数。"),
+    (_TOP_K, _TIES, _TIES,
+     "顺序统计与边界并列", "https://docs.python.org/3/library/heapq.html#heapq.nlargest\n"
+                        "https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.nlargest.html",
+     "按记录排名时重复值也占名次。用容量 K 的堆求第 K 项的阈值，取最大用小顶堆，取最小反之。"
+     "再扫原数据，只找边界并列用等于阈值，若要包含前面的名次则输出达到或优于阈值的每条记录。"
+     "可重读时工作内存 O(K)，输出可达 O(n)。不可重读时可先落盘再扫。"
+     "替换堆顶后阈值未必改变，不能据此清空并列记录。"),
     (r"数据库|事务|转账|扣款", r"原子性|提交失败|回滚|转账|扣款", r"回滚|原子性|部分成功",
      "事务原子性", "https://www.postgresql.org/docs/current/tutorial-transactions.html",
      "同一数据库里把扣款和入账放在同一个事务，检查余额和两次更新的影响行数。全成功才提交，否则整体回滚。跨服务时不能只依赖单库事务。"),
@@ -149,7 +174,7 @@ _CONCEPTS = (
      "ADC 输入建立时间", "https://www.st.com/resource/en/application_note/an2834-how-to-optimize-the-adc-accuracy-in-the-stm32-mcus-stmicroelectronics.pdf",
      "以 STM32 的采样保持电路为例，信号源阻抗越高，采样电容建立到目标电压越慢。"
      "采样窗口太短会带来误差，可延长采样时间、降低源阻抗或加缓冲，再核对采样吞吐量。"),
-    (_BUTTON, _BOUNCE, r"软件(?:呢|去抖|消抖|实现|处理)|消抖|去抖|抖动|弹跳|重复触发|松开|按下|误触发",
+    (_BUTTON, _BOUNCE, r"软件(?:呢|去抖|消抖|实现|处理)|消抖|去抖|抖动|弹跳|重复触发|松开|按下|误触发|" + _ISR_FOLLOW,
      "按键软件消抖", "https://docs.arduino.cc/built-in-examples/digital/Debounce",
      "机械触点抖动会把一次按键变成多个边沿。周期读取引脚，电平变化就重新计时，稳定达到消抖时间后才更新状态。"
      "仅在确认状态变化时上报一次，按下和松开都要处理。"),
@@ -188,17 +213,38 @@ def _concept_notes(question, current):
         elif (current == question or not re.search(subject, question, re.I)
               or not re.search(follow, current, re.I)):
             continue
-        if title == "HTTP 范围请求语义" and re.search(r"S?FTP|蓝牙|串口|CAN总线|TFTP|UDP|自定义协议", question, re.I):
+        if title == "HTTP 范围请求语义":
+            if re.search(r"S?FTP|蓝牙|串口|CAN总线|TFTP|UDP|自定义协议|断点上传", question, re.I):
+                continue
+            if not direct and not re.search(detail, question, re.I):
+                continue
+            if (re.search(r"不支持|不接受|不提供|不允许|被忽略|拒绝分段", current)
+                    and not re.search(r"If-Range|ETag|Last-Modified|HEAD", current, re.I)):
+                note = ("若已确定 HTTP 不支持范围下载，直接整份下载到新临时文件，完整校验后再替换，不追加旧片段。"
+                        "如有可信的预期摘要，可计算整份文件的摘要进行比对。强 ETag 是版本验证器，不等同于文件摘要。"
+                        "单次 200 或缺少 Accept-Ranges 不足以证明服务器不支持。")
+                url += "\nhttps://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.3"
+            else:
+                note += "If-Range 禁用弱标签。仅在没有实体标签且日期是强验证器时才可用 Last-Modified。"
+                url += "\nhttps://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.5"
+        if subject == _TOP_K and re.search(r"SQL|数据库|分组|窗口函数|频次|频率|出现次数|去重后|不同的值", question, re.I):
             continue
         if subject.startswith(_UART) and re.search(r"RS[- ]?(?:232|422|485)|(?<![a-z])CAN(?![a-z])|差分", current, re.I):
             continue
         if subject == _BUTTON:
-            if re.search(r"网页|前端|浏览器|JavaScript|DOM|Vue|React|提交表单", current, re.I):
+            if re.search(r"网页|前端|浏览器|JavaScript|DOM|Vue|React|提交表单", current if direct else question, re.I):
+                continue
+            if not direct and re.search(r"任务|线程|调度|串口|接收|发送|DMA|其他中断|定时器?中断|看门狗|打印|缓冲", current, re.I):
                 continue
             if not re.search(_BOUNCE, current if direct else question):
                 continue
             if detail == _BOUNCE and re.search(_HARDWARE, current, re.I) and "软件" not in current:
                 continue
+            if detail == _BOUNCE and re.search(_ISR_LIMIT, current, re.I):
+                note = ("按键中断只清中断标志、通知后台就返回，不在中断里等。主循环周期读取引脚，"
+                        "每次电平变化就重新计时，连续稳定达到消抖时间后才更新确认状态。"
+                        "只在确认状态改变时上报一次，按下和松开都要处理。")
+                url += "\nhttps://docs.arduino.cc/language-reference/en/functions/external-interrupts/attachInterrupt/"
         # 继承与反转比常规调度更具体。
         if subject == _RTOS and re.search(_INVERSION + r"|互斥|持锁", current, re.I):
             continue

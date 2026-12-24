@@ -942,8 +942,16 @@ class Live:
                 before=time.perf_counter()
                 # 跨终稿的项目引导句和技术条件也属于本题。只挂接本轮真正使用的片段。
                 prefix = getattr(self.detector, "pending", "")
-                questions=(self.detector.feed_many(text) if event_at is None
-                           else self.detector.feed_many(text,now=event_at))
+                if self.detector.extend_decision(self.session, len(self.session.transcript)-1, event_at):
+                    questions = []
+                    self.session.transcript[-1]["turn"] = len(self.session.turns)-1
+                    if self.current() is self.session.turns[-1]:
+                        self.head.setPlainText(self.current()["q"])
+                    self.update_question_states()
+                    self.publish_companion()
+                else:
+                    questions=(self.detector.feed_many(text) if event_at is None
+                               else self.detector.feed_many(text,now=event_at))
                 self.stats[7].setText(f"{(time.perf_counter()-before)*1000:.2f} ms")
                 auto=bool(self.voice_route())
                 for q in questions:
