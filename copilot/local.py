@@ -132,7 +132,7 @@ class LocalProvider(ModelProvider):
         models = self.list_models()
         if not models:
             self.status = "未安装模型"
-            raise RuntimeError("未找到本地 GGUF 模型，请先运行 download_models.py --llm")
+            raise RuntimeError("未找到本地 GGUF 模型，请在「模型管理」中选择下载本地问答模型，或配置 API。")
         selected = name if name in models else models[0]
         path = self.models_dir / selected
         server = self._server
@@ -157,7 +157,7 @@ class LocalProvider(ModelProvider):
                 logging.warning("本地模型加载失败，设备 %s，错误类型 %s", target, type(exc).__name__)
                 self._stop()
         self.status = "加载失败"
-        raise RuntimeError("无法载入本地模型。请检查内存、模型文件及运行库，或重新运行 download_models.py --llm")
+        raise RuntimeError("无法载入本地模型。请检查内存、模型文件及运行库，或到「模型管理」重新下载并校验")
 
     def warmup(self, model: str = ""):
         with self._lock:

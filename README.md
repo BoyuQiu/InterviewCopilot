@@ -4,7 +4,9 @@
 
 [快速开始](#快速开始) · [使用指南](docs/GUIDE.md) · [隐私与安全](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
 
-Windows 10 / 11 x64  ·  Python 3.12 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
+**[下载 Windows 免安装版 · x64](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-windows-x64.zip)** · [全部发布文件及校验值](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.3)
+
+Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 
 ![首次启动的首页，可选择实时面试、编程笔试或模拟面试](docs/home.png)
 
@@ -20,8 +22,18 @@ Windows 10 / 11 x64  ·  Python 3.12 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Be
 
 ## 快速开始
 
+### 直接使用 Windows 免安装版
+
+1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-windows-x64.zip)，完整解压。保留 `_internal` 文件夹，双击 **`InterviewCopilotPractice.exe`**。无需安装 Python，首次启动不会自动下载问答或语音模型。
+2. 有自己的服务就点「配置 API」，测试并保存。想本地回答就点「选择本地模型」，下载 0.6B 或 4B，随后在「思考回复」选择「本地免费」。
+3. 需要语音时可单独下载「语音转写」。截图 OCR 已随包提供。详细说明见[免安装版指南](docs/WINDOWS.md)。
+
+免安装版未做代码签名。请从上方发布页获取，核对 SHA-256。应用会将资料、设置和选装模型写入 `%LOCALAPPDATA%\InterviewCopilot`，已有旧版时请先备份并检查设置。
+
+### 从源码运行
+
 1. 安装 [Python 3.12 x64](https://www.python.org/downloads/windows/)，保留安装器提供的 Python 启动器（`py.exe`）。
-2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.2/InterviewCopilot-0.1.0-beta.2-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
+2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
 3. 打开含 `main.py` 的文件夹，双击 **`install.bat`**。它会创建独立 Python 环境，安装依赖，执行单元测试和桌面启动自检。第一次安装需要联网，请等待检查结束。
 4. 双击 **`start.bat`** 启动，以后直接用它打开应用。更新源码后请重新运行 `install.bat`。
 
@@ -46,5 +58,5 @@ Windows 10 / 11 x64  ·  Python 3.12 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Be
 ## 使用与分发
 
 - 仅用于自主练习和已获授权的场景。采集声音、截取屏幕、分享材料或启用手机伴读前，确认相关人员同意并遵守场合规则。
-- 此版本按源码分发，含 Windows 启动和[本地构建脚本](CONTRIBUTING.md#构建-windows-程序)。不附带用户资料、API 密钥、第三方运行库或模型权重。
+- 发布页同时提供免安装包和[可自行构建的源码](CONTRIBUTING.md#构建-windows-程序)。两者均不附带用户资料、API 密钥、语音识别或问答模型。
 - 自有代码按 [GNU AGPL v3.0](LICENSE) 授权，仅限第 3 版。安装或再分发前请阅读[第三方组件与模型说明](THIRD_PARTY_NOTICES.md)。

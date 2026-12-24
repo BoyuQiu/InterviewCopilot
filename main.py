@@ -14,6 +14,9 @@ def main():
     app.setApplicationName("Interview Copilot")
     app.setOrganizationName("InterviewCopilot")
     if "--self-test" in sys.argv:
+        if "--full" in sys.argv:
+            from copilot.portable_check import run
+            return run(app, "--with-models" in sys.argv)
         from copilot.diagnostics import verify
         return verify(app)
     enable_log(DATA)

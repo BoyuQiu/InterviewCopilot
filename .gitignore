@@ -76,3 +76,8 @@
 !/install.bat
 !/scripts/prepare.py
 !/tests/test_ocr.py
+!/copilot/portable_check.py
+!/tests/test_optional_models.py
+!/verify_windows.ps1
+!/scripts/make_portable.py
+!/docs/WINDOWS.md

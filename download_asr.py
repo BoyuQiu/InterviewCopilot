@@ -23,7 +23,7 @@ def verified(path: Path, length: int, sha: str) -> bool:
         return hashlib.file_digest(fp, "sha256").hexdigest() == sha
 
 
-def fetch(name: str) -> Path:
+def fetch(name: str, progress=None) -> Path:
     length, sha = DOWNLOADS[name]
     target = DIRECTORY / name
     if verified(target, length, sha):
@@ -49,7 +49,10 @@ def fetch(name: str) -> Path:
                         fp.write(chunk)
                         pct = fp.tell() * 100 // length
                         if pct != displayed:
-                            print(f"{name}  {pct}%", flush=True)
+                            if progress:
+                                progress(f"语音转写 · {name}  {pct}%")
+                            else:
+                                print(f"{name}  {pct}%", flush=True)
                             displayed = pct
             if not verified(part, length, sha):
                 raise OSError("语音模型大小或 SHA-256 校验失败")
@@ -62,7 +65,7 @@ def fetch(name: str) -> Path:
             time.sleep(2 ** attempt)
 
 
-def main():
+def main(progress=None):
     if ready(verify=True) and (DIRECTORY / "zh.wav").is_file():
         print("SenseVoice 与 Silero VAD 已安装并通过校验。")
         return
@@ -70,8 +73,10 @@ def main():
     print("下载 SenseVoice int8 与 Silero VAD 约 167 MB，解压后约 239 MB，建议预留 1 GB。", flush=True)
     if shutil.disk_usage(DIRECTORY).free < 440_000_000:
         raise OSError("空间不足，请至少预留 440 MB。")
-    fetch("silero_vad.onnx")
-    archive = fetch(ARCHIVE)
+    fetch("silero_vad.onnx", progress)
+    archive = fetch(ARCHIVE, progress)
+    if progress:
+        progress("正在解压并校验语音转写模型…")
     print("正在提取模型与公开测试语音…", flush=True)
     wanted = {"model.int8.onnx", "tokens.txt", "zh.wav", "en.wav"}
     with tarfile.open(archive, "r|bz2") as tf:

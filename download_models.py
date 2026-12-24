@@ -33,7 +33,7 @@ def valid(path: Path, size: int, checksum: str):
         return hashlib.file_digest(f, "sha256").hexdigest() == checksum
 
 
-def fetch(target, urls, size, checksum):
+def fetch(target, urls, size, checksum, progress_cb=None):
     """HTTP 分片下载，支持重试和跨进程重启后续传。校验通过才原子替换。"""
     if valid(target, size, checksum):
         print(f"{target.name} 已通过 SHA-256 校验。", flush=True)
@@ -75,7 +75,10 @@ def fetch(target, urls, size, checksum):
                 total += job.result()
                 pct = total * 100 // size
                 if pct != progress:
-                    print(f"{target.name}  {pct}%", flush=True)
+                    if progress_cb:
+                        progress_cb(f"{target.name}  {pct}%")
+                    else:
+                        print(f"{target.name}  {pct}%", flush=True)
                     progress = pct
         finally:
             for job in pending:
@@ -97,12 +100,12 @@ def fetch(target, urls, size, checksum):
     print(f"{target.name} 已通过 SHA-256 校验。", flush=True)
 
 
-def runtime(flavor):
+def runtime(flavor, progress=None):
     name = f"llama-{BUILD}-bin-win-{flavor}-x64.zip"
     url = f"https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}/{name}"
     archive = ROOT / "tmp" / name
     directory = ROOT / "runtime" / f"{BUILD}-{flavor}"
-    fetch(archive, [url], *RUNTIMES[flavor])
+    fetch(archive, [url], *RUNTIMES[flavor], progress_cb=progress)
     directory.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive) as package:
         for item in package.infolist():
@@ -119,7 +122,7 @@ def runtime(flavor):
     print(f"llama.cpp {BUILD} {flavor} 已就绪。", flush=True)
 
 
-def install_llm(small=False, *, include_runtime=True):
+def install_llm(small=False, *, include_runtime=True, progress=None):
     name = SMALL_MODEL if small else DEFAULT_MODEL
     size, sha = MODELS[name]
     target = ROOT / "models" / name
@@ -132,13 +135,60 @@ def install_llm(small=False, *, include_runtime=True):
     if not target.exists() and shutil.disk_usage(ROOT).free < 2*size + 350_000_000:
         raise OSError("剩余磁盘空间不足。")
     if include_runtime:
-        for flavor in RUNTIMES:
-            runtime(flavor)
+        runtime("cpu", progress)
+        try:
+            runtime("vulkan", progress)
+        except (OSError, HTTPException):
+            # A missing optional GPU backend must not block a CPU-only machine.
+            if progress:
+                progress("显卡运行库暂时不可用，继续安装 CPU 版本。")
+            else:
+                print("显卡运行库暂时不可用，继续安装 CPU 版本。", flush=True)
     repo = "Qwen3-0.6B-GGUF" if small else "Qwen3-4B-GGUF"
     urls = [f"https://www.modelscope.cn/models/Qwen/{repo}/resolve/master/{name}",
             f"https://huggingface.co/Qwen/{repo}/resolve/main/{name}"]
-    fetch(target, urls, size, sha)
+    fetch(target, urls, size, sha, progress_cb=progress)
     print(f"本地模型目录为 {target.parent}", flush=True)
+
+
+OPTIONS = {
+    "asr": "语音转写 · SenseVoice 与 Silero VAD（167 MB）",
+    "review": "普通话终稿复核 · Paraformer（227 MB，需转写模型）",
+    "small": "轻量问答 · Qwen3-0.6B（640 MB）",
+    "large": "本地问答 · Qwen3-4B（2.5 GB）",
+}
+
+
+def install_selected(selection, progress):
+    """只下载勾选项。单个上游不可达时继续其余任务，界面不显示原始网络错误。"""
+    selected = set(selection)
+    if not selected or selected.difference(OPTIONS):
+        raise ValueError("请先选择要下载的组件")
+    from download_asr import main as install_asr
+    from download_paraformer import install as install_review
+    from copilot.asr import ready
+    failed = []
+    runtime_ok = False
+    for key, title in OPTIONS.items():
+        if key not in selected:
+            continue
+        name = title.split(" · ")[0]
+        progress("正在下载或校验 " + title)
+        try:
+            if key == "asr":
+                install_asr(progress=progress)
+            elif key == "review":
+                if not ready(verify=True):
+                    failed.append(name + "（先安装转写）")
+                    continue
+                install_review()
+            else:
+                install_llm(key == "small", include_runtime=not runtime_ok, progress=progress)
+                runtime_ok = True
+        except (OSError, HTTPException, ValueError, RuntimeError):
+            failed.append(name)
+    if failed:
+        raise RuntimeError("未完成 " + "、".join(failed) + "。请检查网络和磁盘空间，重新选择失败项即可重试。")
 
 
 def main(argv=None):

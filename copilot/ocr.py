@@ -15,7 +15,7 @@ def available():
 @lru_cache(maxsize=1)
 def engine():
     if not available():
-        raise RuntimeError("截图解题组件缺失，请运行 install.bat 安装依赖。")
+        raise RuntimeError("截图解题组件缺失，请重新完整解压免安装包，源码版请运行 install.bat。")
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR()
 
@@ -142,7 +142,7 @@ def extract_text(image_bytes, min_score=0.35, max_side=2800):
     if not image_bytes:
         raise ValueError("截图为空")
     if not available():
-        raise RuntimeError("截图解题组件缺失，请运行 install.bat 安装依赖。")
+        raise RuntimeError("截图解题组件缺失，请重新完整解压免安装包，源码版请运行 install.bat。")
     import cv2
     import numpy as np
 

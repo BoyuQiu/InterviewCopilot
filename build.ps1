@@ -22,6 +22,7 @@ $options = @(
     '--collect-all','rapidocr_onnxruntime','--copy-metadata','rapidocr-onnxruntime',
     '--collect-data','qtawesome','--copy-metadata','QtPy',
     '--hidden-import','qtpy.QtCore','--hidden-import','qtpy.QtGui','--hidden-import','qtpy.QtWidgets',
+    '--hidden-import','download_paraformer','--hidden-import','download_asr',
     '--collect-all','pymupdf','--copy-metadata','pymupdf_layout',
     '--collect-data','docx','--add-data',($icon + ':assets')
 )

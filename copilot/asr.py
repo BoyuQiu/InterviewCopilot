@@ -44,7 +44,7 @@ def recognizer():
     import sherpa_onnx as so
 
     if not ready(verify=True):
-        raise RuntimeError("语音模型缺失或损坏，请运行 download_asr.py。")
+        raise RuntimeError("语音模型缺失或损坏，请在「模型管理 → 下载模型」中选择语音转写。")
     return so.OfflineRecognizer.from_sense_voice(
         model=str(DIRECTORY / "model.int8.onnx"),
         tokens=str(DIRECTORY / "tokens.txt"),

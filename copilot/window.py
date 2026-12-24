@@ -7,7 +7,7 @@ from PySide6.QtCore import Signal, Slot, Qt, QTimer, QSize, QByteArray, QEvent
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QStackedWidget, QFrame, QWidget, QDialog, QHBoxLayout,
-    QMessageBox, QButtonGroup, QSizePolicy, QScrollArea, QSlider
+    QMessageBox, QCheckBox, QButtonGroup, QSizePolicy, QScrollArea, QSlider
 )
 from . import api_provider, audio, cloud, tts
 from .config import KEY_GROUPS, API_FIRST, Settings
@@ -226,12 +226,12 @@ class Window(QMainWindow,Pages,CodingWorkspace,Live,Generation,StealthUI):
     def wizard(self):
         d=QDialog(self)
         d.setWindowTitle("欢迎使用 Interview Copilot")
-        d.setMinimumWidth(480)
+        d.setMinimumWidth(590)
         l=column(d,28,17)
         l.addWidget(label("选择练习方式","title"))
         l.addWidget(label("实时面试可按需导入本机资料、授权转写。编程笔试可从图片识别题面，"
                           "核对后再生成解法。无需先填写简历。","subtitle",True))
-        ready=bool(self.models.count()) and audio.ready()
+        l.addWidget(label("文字问答可配置自己的 API，也可按需下载本地模型。只使用 API 无需下载问答模型。","muted",True))
         for name,value in [("问答模型",self.models.currentText() or "待下载"),
                            ("语音识别","已就绪" if audio.ready() else "待下载"),
                            ("个人数据","默认关闭录音。API 优先会向配置的服务发送问题和相关资料。")]:
@@ -241,17 +241,20 @@ class Window(QMainWindow,Pages,CodingWorkspace,Live,Generation,StealthUI):
         home=button("进入首页",d.accept,"primary")
         home.setDefault(True)
         actions=row(button("设备设置",lambda:d.done(2)),None,home)
-        if not ready:
-            actions.insertWidget(1,button("安装本地模型",lambda:d.done(3)))
+        actions.insertWidget(1,button("配置 API",lambda:d.done(4)))
+        actions.insertWidget(2,button("选择本地模型",lambda:d.done(3)))
         l.addLayout(actions)
         code=d.exec()
         if code:
             self.pref("welcome",True)
             if code==2:
                 self.go(7)
-            elif code==3:
+            elif code in (3,4):
                 self.go(6)
-                self.download()
+                if code==3:
+                    self.download()
+                else:
+                    self.api_base_edit.setFocus()
             else:
                 self.go(0)
 
@@ -471,19 +474,43 @@ class Window(QMainWindow,Pages,CodingWorkspace,Live,Generation,StealthUI):
     def download(self):
         if self.installing:
             return self.notice("模型正在安装中")
-        if QMessageBox.question(self,"安装或校验模型",
-              "将安装 Qwen3-4B、Qwen3-0.6B、llama.cpp 和语音模型，约 3.4 GB，建议预留 7 GB。"
-              "已有完整文件将跳过。是否继续？",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+        from download_models import OPTIONS, install_selected
+        dialog=QDialog(self)
+        dialog.setWindowTitle("选择本地模型")
+        dialog.setMinimumWidth(500)
+        layout=column(dialog,24,14)
+        layout.addWidget(label("按需下载","section"))
+        layout.addWidget(label("仅用 API 做文字问答可以跳过。使用语音时先安装转写，"
+                              "终稿复核可选。","muted",True))
+        choices={}
+        for key,title in OPTIONS.items():
+            item=QCheckBox(title)
+            choices[key]=item
+            layout.addWidget(item)
+        layout.addWidget(label("问答模型共用约 59 MB 的推理程序。下载时请预留所选大小两倍以上的空间。"
+                              "已有文件会先校验。","muted",True))
+        layout.addWidget(label("下载源为 GitHub、ModelScope 和 Hugging Face。请先阅读随包的第三方许可说明。"
+                              "下载后，请在「思考回复」选择是否使用本地生成。","muted",True))
+        accept=button("下载并校验",dialog.accept,"primary")
+        accept.setEnabled(False)
+        for item in choices.values():
+            item.toggled.connect(lambda _:accept.setEnabled(any(v.isChecked() for v in choices.values())))
+        layout.addLayout(row(None,button("取消",dialog.reject),accept))
+        if dialog.exec()!=QDialog.Accepted:
             return
-        import download_models
+        selection=tuple(k for k,v in choices.items() if v.isChecked())
         self.installing=True
+        self.install_status.show()
+        self.install_status.setText("正在检查所选文件…")
+        def update(message):
+            self.post(lambda:self.install_status.setText(message))
         def done(err=None):
             self.installing=False
             self.scan_models()
-            self.notice(err or "模型安装完成")
-            if not err:
-                self.warmup()
-        self.background(lambda:download_models.main([]),done,done)
+            message=err or "校验完成。若更新了正在使用的模型或复核组件，请重启程序。"
+            self.install_status.setText(message)
+            self.notice(message)
+        self.background(lambda:install_selected(selection,update),done,done)
 
     def check_cloud(self):
         self.cloud_status.setText("正在通过官方客户端查询登录及订阅额度…")

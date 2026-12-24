@@ -2,9 +2,17 @@
 
 [返回首页](../README.md) · [隐私与安全](../SECURITY.md) · [开发与测试](../CONTRIBUTING.md)
 
-## 安装与校验
+## Windows 免安装版
 
-下载带版本号的源码 ZIP 和同名 `.sha256` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.2-source.zip -Algorithm SHA256`，核对结果与校验文件中的第一项一致，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
+[下载 Windows x64 免安装包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.3/InterviewCopilot-0.1.0-beta.3-windows-x64.zip)，完整解压后双击 `InterviewCopilotPractice.exe`。只需下载文件名以 `windows-x64.zip` 结尾的包。对应源码、许可附件和校验值可在[发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.3)查看。无需运行下文的源码安装命令。
+
+打开「模型管理 → 下载模型」可分别选择语音转写、普通话复核、轻量问答及 4B 问答。只用 API 时无需下载问答模型。文件在后台下载和校验，请等待页面提示完成。语音复核依赖基础转写。问答模型共用 CPU 和可选的 Vulkan 推理运行库。下载失败时可重新勾选，完整文件会先校验。
+
+本机记录保存在当前 Windows 用户目录。升级时先关闭程序，再解压到新文件夹，避免覆盖旧目录留下混合版本。更多说明见[免安装版指南](WINDOWS.md)。
+
+## 源码版安装与校验
+
+下载带版本号的源码 ZIP 和同名 `.sha256` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.3-source.zip -Algorithm SHA256`，核对结果与校验文件中的第一项一致，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
 
 推荐在装有 Python 3.12 x64 的 Windows 电脑上双击 `install.bat`。如需保留控制台输出，在解压目录的终端运行以下命令。
 
@@ -18,7 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw '安装或自检失败，请查看上方输出'
 
 ## 先选回答方式
 
-「模型管理」里配置服务和模型，在「思考回复」中核对回答模式。安装脚本只负责 Python 依赖，生成回答还需要可用的 API 或本地模型。以下命令在解压目录的 PowerShell 中运行。
+「模型管理」里配置服务和模型，在「思考回复」中核对回答模式。安装脚本只负责 Python 依赖，生成回答还需要可用的 API 或本地模型。本页所有 Python 命令仅供源码版在解压目录中运行。免安装版请直接使用界面。
 
 ```powershell
 $python = Join-Path $env:LOCALAPPDATA 'InterviewCopilot\venv\Scripts\python.exe'
