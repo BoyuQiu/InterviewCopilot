@@ -101,6 +101,13 @@ class ConditionContext(unittest.TestCase):
         self.assertEqual(d.feed_many("这么高效访问。", 6), ["那我想读取其中一份，怎么高效访问？"])
         self.assertFalse(d.feed_many("我平时是这么高效访问。", 8))
 
+    def test_search_key_order_is_distinct_from_stored_position(self):
+        session = Interview()
+        session.question("一组记录按到达时间写入，怎样用编号快速查找？")["origin"] = "语音识别 · 自动问答"
+        prompt, reason = prompt_for(session, 0, "short", "简洁", "", "", False, prior_api="mock")
+        self.assertFalse(reason)
+        self.assertIn("查找键有序", prompt)
+
     def test_resize_respects_display_goal(self):
         notes, refs, prompt = self.followup("怎样把位图缩小到原来一半？", "如果图上有细线，如何避免细节丢失？")
         self.assertIn("scikit-image.org", refs)
@@ -139,6 +146,8 @@ class ConditionContext(unittest.TestCase):
         self.assertIn("重复值也占名次", note)
         self.assertIn("等于阈值", note)
         self.assertIn("阈值未必改变", note)
+        self.assertIn("第K大阈值不降", note)
+        self.assertIn("第K小不升", note)
         self.assertIn("可重读", note)
         self.assertIn("不可重读", note)
         self.assertNotIn("优先考虑一遍扫描", prompt)

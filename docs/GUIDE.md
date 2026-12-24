@@ -4,7 +4,7 @@
 
 ## Windows 免安装版
 
-[下载 Windows x64 免安装包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.11/InterviewCopilot-0.1.0-beta.11-windows-x64.zip)，完整解压后双击 `InterviewCopilotPractice.exe`。只需下载文件名以 `windows-x64.zip` 结尾的包。对应源码、许可附件和校验值可在[发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.11)查看。无需运行下文的源码安装命令。
+[下载 Windows x64 免安装包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.12/InterviewCopilot-0.1.0-beta.12-windows-x64.zip)，完整解压后双击 `InterviewCopilotPractice.exe`。只需下载文件名以 `windows-x64.zip` 结尾的包。对应源码、许可附件和校验值可在[发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.12)查看。无需运行下文的源码安装命令。
 
 打开「模型管理 → 下载模型」可分别选择语音转写、普通话复核、轻量问答及 4B 问答。只用 API 时无需下载问答模型。文件在后台下载和校验，请等待页面提示完成。语音复核依赖基础转写。问答模型共用 CPU 和可选的 Vulkan 推理运行库。下载失败时可重新勾选，完整文件会先校验。
 
@@ -12,7 +12,7 @@
 
 ## 源码版安装与校验
 
-下载[带版本号的源码 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.11/InterviewCopilot-0.1.0-beta.11-source.zip) 和 `SHA256SUMS.txt` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.11-source.zip -Algorithm SHA256`，按文件名找到校验行并比对完整哈希，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
+下载[带版本号的源码 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.12/InterviewCopilot-0.1.0-beta.12-source.zip) 和 `SHA256SUMS.txt` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.12-source.zip -Algorithm SHA256`，按文件名找到校验行并比对完整哈希，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
 
 推荐在装有 Python 3.12 x64 的 Windows 电脑上双击 `install.bat`。如需保留控制台输出，在解压目录的终端运行以下命令。
 
