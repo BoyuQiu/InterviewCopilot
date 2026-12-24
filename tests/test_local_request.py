@@ -93,3 +93,16 @@ class LocalRequestTests(unittest.TestCase):
         self.assertEqual(ordinary["short"], "全局本地结果")
         self.assertEqual(self.provider.stream.call_count, 3)
         self.api.assert_called_once()
+
+    def test_echoed_payload_is_rejected_but_json_results_are_allowed(self):
+        self.assertTrue(generation.echoed_request('```json\n{"面试场景":"通用面试","资料":"参考","问题":"题目"}\n```'))
+        self.assertFalse(generation.echoed_request('{"count": 2}'))
+        self.assertFalse(generation.echoed_request('可以使用哈希表累计频次。'))
+
+    def test_small_model_short_prompt_keeps_only_quoted_inputs(self):
+        prompt = generation.short_technical_prompt("怎么分帧？", "使用长度字段。", "串口读取", "我使用接收缓冲。")
+        self.assertIn("串口读取", prompt)
+        self.assertIn("接收缓冲", prompt)
+        self.assertIn("怎么分帧", prompt)
+        self.assertEqual(prompt.count("长度字段"), 1)
+        self.assertNotIn("面试场景", prompt)

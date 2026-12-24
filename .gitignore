@@ -87,3 +87,4 @@
 !/tests/test_local_request.py
 !/copilot/https_client.py
 !/tests/test_general_followup.py
+!/tests/test_coding_prompt.py
