@@ -8,7 +8,7 @@ if exist "dist\InterviewCopilotPractice\InterviewCopilotPractice.exe" (
 )
 set "VENV=%LOCALAPPDATA%\InterviewCopilot\venv\Scripts"
 if not exist "%VENV%\pythonw.exe" (
-    powershell.exe -NoProfile -File "%~dp0setup.ps1"
+    call install.bat --no-pause
     if errorlevel 1 goto fail
 )
 start "" "%VENV%\pythonw.exe" "%CD%\main.py"
@@ -17,7 +17,7 @@ if errorlevel 1 goto fail
 popd
 exit /b 0
 :fail
-echo Please check setup.ps1 and Python 3.12 x64.
+echo Please run install.bat and check Python 3.12 x64.
 popd
 pause
 exit /b 1

@@ -20,17 +20,12 @@ Windows 10 / 11 x64  ·  Python 3.12 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Be
 
 ## 快速开始
 
-从 [GitHub Releases](https://github.com/BoyuQiu/InterviewCopilot/releases) 获取源码，或在仓库首页选择 **Code → Download ZIP**。解压到可写目录，安装 [Python 3.12 x64](https://www.python.org/downloads/windows/)，在含 `main.py` 的目录打开 PowerShell。
+1. 安装 [Python 3.12 x64](https://www.python.org/downloads/windows/)，保留安装器提供的 Python 启动器（`py.exe`）。
+2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.2/InterviewCopilot-0.1.0-beta.2-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
+3. 打开含 `main.py` 的文件夹，双击 **`install.bat`**。它会创建独立 Python 环境，安装依赖，执行单元测试和桌面启动自检。第一次安装需要联网，请等待检查结束。
+4. 双击 **`start.bat`** 启动，以后直接用它打开应用。更新源码后请重新运行 `install.bat`。
 
-```powershell
-.\setup.ps1
-$python = Join-Path $env:LOCALAPPDATA 'InterviewCopilot\venv\Scripts\python.exe'
-& $python -B .\main.py --self-test
-if ($LASTEXITCODE -ne 0) { throw '启动自检失败' }
-& $python -B .\main.py
-```
-
-安装脚本从 PyPI 获取[固定版本依赖](requirements.txt)。安装完成后可双击 `start.bat`。如果这台电脑已有旧版，先备份本机资料并检查原有设置。脚本和应用会复用当前 Windows 账户下的 `%LOCALAPPDATA%\InterviewCopilot`。
+安装和启动无需管理员权限或调整 PowerShell 执行策略。安装脚本从 PyPI 获取[固定版本依赖](requirements.txt)。如果这台电脑已有旧版，先备份本机资料并检查原有设置。脚本和应用会复用当前 Windows 账户下的 `%LOCALAPPDATA%\InterviewCopilot`。
 
 ### 跑通第一道题
 

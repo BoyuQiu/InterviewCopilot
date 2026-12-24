@@ -15,7 +15,7 @@ def available():
 @lru_cache(maxsize=1)
 def engine():
     if not available():
-        raise RuntimeError("截图解题组件缺失，请运行 setup.ps1 安装依赖。")
+        raise RuntimeError("截图解题组件缺失，请运行 install.bat 安装依赖。")
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR()
 
@@ -48,12 +48,101 @@ def clip_question(text: str, limit: int = 1800) -> str:
     return value[:head].rstrip() + _OMIT_MARK + value[-tail:].lstrip()
 
 
+_DIGIT_LINE = re.compile(
+    r"(?P<label>(?:样例输入|样例输出|输入样例|输出样例|Input|Output) *[:：]?)? *"
+    r"(?P<numbers>[0-9]+(?: [0-9]+)*)", re.I
+)
+
+
+def _restore_digit_spaces(image, box, text, score):
+    """只给高置信的单行无符号整数补空格，不猜测数字、符号或行间关系。"""
+    if not (0.9 <= score <= 1 and 2 <= len(text) <= 160):
+        return text
+    match = _DIGIT_LINE.fullmatch(text)
+    if not match:
+        return text
+    label = (match["label"] or "").rstrip()
+    numbers = match["numbers"]
+    digits = numbers.replace(" ", "")
+    if len(digits) < 2:
+        return text
+
+    import numpy as np
+
+    try:
+        points = np.asarray(box, dtype=float)
+    except (TypeError, ValueError):
+        return text
+    if points.shape != (4, 2) or not np.isfinite(points).all():
+        return text
+    # 用原图上的水平框，避免透视变换在字间产生空白列。
+    skew = np.abs(points[[0, 3], 1] - points[[1, 2], 1]).max()
+    height, width = image.shape[:2]
+    points = np.clip(points, 0, (width, height)).astype(int)
+    x0, y0 = points.min(axis=0)
+    x1, y1 = points.max(axis=0)
+    if x1 - x0 < 12 or y1 - y0 < 10 or x1 - x0 < y1 - y0:
+        return text
+
+    if skew > max(2, 0.1 * (y1 - y0)):
+        return text
+
+    # 边缘中位数估计背景亮度，统一处理浅色和深色主题。
+    gray = image[y0:y1, x0:x1].mean(axis=2, dtype=np.float32)
+    low, high = np.percentile(gray, (5, 95))
+    if high - low < 60:
+        return text
+    midpoint = (high + low) / 2
+    border = np.concatenate((gray[0], gray[-1], gray[:, 0], gray[:, -1]))
+    ink = gray < midpoint if np.median(border) > midpoint else gray > midpoint
+    # 投影到横轴，要求每个数字对应一个连续的非空列区间。
+    edges = np.flatnonzero(np.diff(np.pad(ink.any(axis=0), 1)))
+    left, right = edges[::2], edges[1::2]
+    prefix = len(left) - len(digits)
+    if label:
+        # 只接受短标签及紧随其后的清晰空隙，避免把数字的一部分当作前缀。
+        if not len(label) <= prefix <= len(label) + 1:
+            return text
+    elif prefix:
+        return text
+    rows = np.flatnonzero(ink[:, left[prefix]:].any(axis=1))
+    h = len(rows)
+    if h < 10 or np.any(np.diff(rows) != 1):
+        return text
+    if label:
+        blanks = left[1:prefix + 1] - right[:prefix]
+        if blanks[-1] < 0.42 * h or np.any(blanks[:-1] >= 0.42 * h):
+            return text
+        left, right = left[prefix:], right[prefix:]
+    if np.any(right - left > 0.95 * h) or np.any(right - left < 0.13 * h):
+        return text
+    if any(ink[:, a:b].any(axis=1).sum() < 0.85 * h for a, b in zip(left, right)):
+        return text
+
+    # 窄字形（尤其是 1）的左右留白可能很宽，同时比较相邻字心的距离。
+    gaps = left[1:] - right[:-1]
+    pitch = np.diff((left + right) / 2)
+    split = (gaps >= 0.42 * h) & (pitch >= 1.08 * h)
+    if not split.any() or np.any((~split) & (pitch > 0.97 * h)):
+        return text
+    # 已有空格必须与图像吻合。所有数字直接取自原文，包括前导零。
+    result = digits[0]
+    for digit, separated in zip(digits[1:], split):
+        result += (" " if separated else "") + digit
+    offset = 0
+    for group in numbers.split()[:-1]:
+        offset += len(group)
+        if not split[offset - 1]:
+            return text
+    return (label + " " if label else "") + result
+
+
 def extract_text(image_bytes, min_score=0.35, max_side=2800):
     """从 PNG/JPEG 等字节流识别文字，返回按视觉顺序排列的纯文本。"""
     if not image_bytes:
         raise ValueError("截图为空")
     if not available():
-        raise RuntimeError("截图解题组件缺失，请运行 setup.ps1 安装依赖。")
+        raise RuntimeError("截图解题组件缺失，请运行 install.bat 安装依赖。")
     import cv2
     import numpy as np
 
@@ -75,7 +164,7 @@ def extract_text(image_bytes, min_score=0.35, max_side=2800):
             continue
         text, score = str(item[1]).strip(), float(item[2])
         if text and score >= min_score:
-            lines.append(text)
+            lines.append(_restore_digit_spaces(array, item[0], text, score))
     return normalize_text("\n".join(lines))
 
 

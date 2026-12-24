@@ -2,6 +2,20 @@
 
 [返回首页](../README.md) · [隐私与安全](../SECURITY.md) · [开发与测试](../CONTRIBUTING.md)
 
+## 安装与校验
+
+下载带版本号的源码 ZIP 和同名 `.sha256` 文件。在下载目录运行 `Get-FileHash .\InterviewCopilot-0.1.0-beta.2-source.zip -Algorithm SHA256`，核对结果与校验文件中的第一项一致，再完整解压。GitHub 自带的 Source code 归档和仓库首页的 ZIP 会重新打包，哈希值不同。
+
+推荐在装有 Python 3.12 x64 的 Windows 电脑上双击 `install.bat`。如需保留控制台输出，在解压目录的终端运行以下命令。
+
+```powershell
+.\install.bat
+if ($LASTEXITCODE -ne 0) { throw '安装或自检失败，请查看上方输出' }
+.\start.bat
+```
+
+安装仅配置应用及依赖。已有模型和资料可能被复用。若设备禁止执行下载的程序，请按组织管理要求操作。
+
 ## 先选回答方式
 
 「模型管理」里配置服务和模型，在「思考回复」中核对回答模式。安装脚本只负责 Python 依赖，生成回答还需要可用的 API 或本地模型。以下命令在解压目录的 PowerShell 中运行。
@@ -66,8 +80,8 @@ $python = Join-Path $env:LOCALAPPDATA 'InterviewCopilot\venv\Scripts\python.exe'
 
 | 现象 | 建议操作 |
 | --- | --- |
-| 找不到 Python 或版本不匹配 | 执行 `py -0p`，确认已安装 64 位 CPython 3.12。在源码目录重新运行 `.\setup.ps1`。 |
-| PowerShell 不允许运行脚本 | 核对下载来源和脚本内容，按设备管理规定运行。无需永久修改系统执行策略。 |
+| 找不到 Python 或版本不匹配 | 执行 `py -0p`，确认已安装 64 位 CPython 3.12。在源码目录重新运行 `.\install.bat`。 |
+| PowerShell 不允许运行脚本 | 使用 `install.bat` 安装并自检。该入口只调用 Python，无需运行 PowerShell 脚本。 |
 | 可以打开界面却没有回答 | 先测试 API 地址、密钥与模型名，或检查是否已下载本地模型。启动自检只覆盖界面和安全默认值。 |
 | 没有识别出同伴的问题 | 核对实时面试模式、设备角色、授权和语音模型，检查转写是否完整。先用键盘输入确认生成通路。 |
 | 资料没被引用 | 核对当前简历、确认状态、资料解析文本和问题中的项目名称。扫描版文件可能缺少可提取的文字。 |

@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-使用 Windows x64、Python 3.12 x64 和 PowerShell。在新解压目录或独立工作树中运行。已有同名应用的电脑建议用单独的 Windows 测试账户。
+使用 Windows x64 和 Python 3.12 x64。直接执行 `install.bat` 即可安装并自检。若需要分步验证或构建，可在允许执行本项目脚本的 PowerShell 中运行下列命令。在新解压目录或独立工作树中运行。已有同名应用的电脑建议用单独的 Windows 测试账户。
 
 ```powershell
 .\setup.ps1
