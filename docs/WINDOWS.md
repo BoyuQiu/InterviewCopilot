@@ -1,10 +1,10 @@
 # Interview Copilot · Windows 免安装版
 
-Windows 10 / 11 x64  |  v0.1.0-beta.9
+Windows 10 / 11 x64  |  v0.1.0-beta.10
 
 ## 开始使用
 
-1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.9/InterviewCopilot-0.1.0-beta.9-windows-x64.zip)，对照发布页核对文件的 SHA-256，然后完整解压到普通文件夹，例如 `D:\Apps`。不要从压缩包预览窗口运行。
+1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.10/InterviewCopilot-0.1.0-beta.10-windows-x64.zip)，对照发布页核对文件的 SHA-256，然后完整解压到普通文件夹，例如 `D:\Apps`。不要从压缩包预览窗口运行。
 2. 双击 `InterviewCopilotPractice.exe`。请保留同级的 `_internal` 目录。无需安装 Python、pip、Qt 或其他 Python 依赖。
 3. 首次启动可先进入首页。文字题和截图 OCR 不需要语音模型。生成回答前，在「模型管理」里选择以下任一方式。
 
@@ -36,7 +36,7 @@ Windows 10 / 11 x64  |  v0.1.0-beta.9
 ## 源码与许可
 
 本项目采用 GNU AGPL 第 3 版。随包附 LICENSE 及第三方许可。应用对应源代码、编译脚本和模型使用说明可从本次发布页获取。
-[v0.1.0-beta.9 发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.9)
+[v0.1.0-beta.10 发布页](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.10)
 
 本版本动态使用 Qt 6.12.1、PySide6 和 Shiboken6（LGPLv3），可替换和调试。对应源码见同版 Qt-6.12.1-corresponding-source.zip，详见 notices/QT-NOTICES.md。
 GEOS、Shapely 及 SoXR 对应源码见同版 Native-LGPL-Sources.zip。其他组件的许可和源码见 notices 及 THIRD_PARTY_NOTICES.md。

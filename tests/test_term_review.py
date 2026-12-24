@@ -59,3 +59,32 @@ class ReviewTests(unittest.TestCase):
         expected = "电源接上单片机"
         self.assertEqual(acoustic.select(review(first, "电源接上胆片机", expected)), expected)
         self.assertEqual(acoustic.select(review("丹片机", "胆片机", "单片机")), "丹片机")
+
+
+class ResourceTests(unittest.TestCase):
+    def test_resource_limit(self):
+        raw = "假如闻件非常大折么加载到缓存"
+        expected = "假如文件非常大怎么加载到缓存"
+        y = review(raw, "假如文本非常大怎么加载到缓存", expected)
+        self.assertEqual(acoustic.select(y), expected)
+        self.assertEqual(acoustic.select(y, protected=("闻件",)), raw)
+
+    def test_limit_needs_both_models(self):
+        raw = "如果蚊件过多怎么压缩"
+        expected = "如果文件过多怎么压缩"
+        self.assertEqual(acoustic.select(review(raw, raw, expected)), raw)
+        self.assertEqual(acoustic.select(review(raw, expected, expected, gap=9)), raw)
+
+    def test_explicit_nouns_are_protected(self):
+        for word in ["附件", "软件", "邮件", "硬件", "条件", "零件"]:
+            raw = word + "过多怎么统计"
+            other = "文件过多怎么统计"
+            self.assertEqual(acoustic.select(review(raw, other, other)), raw)
+
+    def test_memory_requires_capacity_clause(self):
+        raw = "排序时内寸也不够"
+        other = "排序时内存也不够"
+        self.assertEqual(acoustic.select(review(raw, other, other)), other)
+        raw = "排序时内层需要检查"
+        other = "排序时内存需要检查"
+        self.assertEqual(acoustic.select(review(raw, other, other)), raw)

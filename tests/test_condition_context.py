@@ -55,6 +55,24 @@ class ConditionContext(unittest.TestCase):
         session.question("那新公司的岗位满了怎么办？")
         self.assertNotIn("并发写入", question_scope(session, 2)[0])
 
+    def test_group_constraint_needs_recent_domain_and_not_an_assertion(self):
+        from copilot.engine import Detector
+        s = "那这么保正每一个标签不会处理两次。"
+        d = Detector()
+        self.assertFalse(d.feed_many(s, 1))
+        d.feed_many("怎么把每个标签出现的次数统计出来？", 2)
+        self.assertFalse(d.feed_many("那这么做同一个标签就不会处理两次。", 3))
+        self.assertEqual(d.feed_many(s, 5), ["那怎么保正每一个标签不会处理两次？"])
+        d.feed_many("换个话题", 6)
+        self.assertFalse(d.feed_many(s, 8))
+
+    def test_fit_quality_does_not_determine_sensor_gain(self):
+        session = Interview()
+        session.question("压力测量读数和参考值有偏差，应该如何标定？")["origin"] = "语音识别 · 自动问答"
+        prompt, reason = prompt_for(session, 0, "short", "简洁", "", "", False, prior_api="mock")
+        self.assertFalse(reason)
+        self.assertIn("不能推出斜率正确", prompt)
+
     def test_resize_respects_display_goal(self):
         notes, refs, prompt = self.followup("怎样把位图缩小到原来一半？", "如果图上有细线，如何避免细节丢失？")
         self.assertIn("scikit-image.org", refs)

@@ -489,6 +489,30 @@ def _term_proposals(raw, other, choices):
             yield aligned, True, 2, 2.
     if len(raw) != len(other):
         return
+    # 容量受限的对象须有明确语法位置，不把“条件”“附件”等改成文件。
+    actions = r"(?:读|写|载入|加载|统计|计数|压缩|解析|分块|分片|排序|查找)"
+    for m in re.finditer(r"(?:^|如果|假如|要是|当|这个|那个)([一-鿿]件)"
+                         r"(?:过大|太大|很大|非常大|太长|太多|过多)", raw):
+        k, end = m.start(1), m.end()
+        if (m[1][0] in "文条附事软硬原零快邮信器配组部案证元固物稿" or raw[k:k+2] == other[k:k+2]
+                or not re.search(actions, raw[end:])):
+            continue
+        if (choices[k].get("文", (99,99))[0] > 1 or choices[k].get("文", (99,99))[1] > 6.
+                or choices[k+1].get("件", (99,99))[0] > 2 or choices[k+1].get("件", (99,99))[1] > 2.):
+            continue
+        candidate = raw[:k] + "文件" + raw[k+2:]
+        # 同一容量条件后的方法问句。“么”须一致，两个模型均有紧邻的问词候选。
+        if (re.match(r".么" + actions, raw[end:])
+                and raw[end+1:end+4] == other[end+1:end+4]
+                and choices[end].get("怎", (99,99))[0] <= 1 and choices[end].get("怎", (99,99))[1] <= 6.):
+            candidate = candidate[:end] + "怎" + candidate[end+1:]
+        yield candidate, False, 1, 4.
+    # 放不下、耗尽等容量描述须在资源名称之后；副模型全文只允许一个分歧字。
+    for m in re.finditer(r"内存(?=(?:也|都|又|还)?(?:放不下|装不下|不够|不足|溢出|耗尽|用完|占用))", other):
+        k = m.end()-1
+        if (raw[k] not in "存核层部网侧置外" and raw[:k] == other[:k] and raw[k+1:] == other[k+1:]
+                and min((g for r, g in choices[k].values() if r), default=0.) >= 2.):
+            yield other, False, 2, 2.
     # 双模型同意名词的边界。只有技术语境才允许使用通用名称。
     for word, cue, needs_algorithm in (
         ("单片机", r"电机|电源|启动|重启|复位|引脚|固件|烧录", False),
