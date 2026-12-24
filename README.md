@@ -4,7 +4,7 @@
 
 [快速开始](#快速开始) · [使用指南](docs/GUIDE.md) · [隐私与安全](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
 
-**[下载 Windows 免安装版 · x64](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.5/InterviewCopilot-0.1.0-beta.5-windows-x64.zip)** · [全部发布文件及校验值](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.5)
+**[下载 Windows 免安装版 · x64](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.6/InterviewCopilot-0.1.0-beta.6-windows-x64.zip)** · [全部发布文件及校验值](https://github.com/BoyuQiu/InterviewCopilot/releases/tag/v0.1.0-beta.6)
 
 Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 
@@ -25,7 +25,7 @@ Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 
 ### 直接使用 Windows 免安装版
 
-1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.5/InterviewCopilot-0.1.0-beta.5-windows-x64.zip)，完整解压。保留 `_internal` 文件夹，双击 **`InterviewCopilotPractice.exe`**。无需安装 Python，首次启动不会自动下载问答或语音模型。
+1. [下载 Windows x64 ZIP](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.6/InterviewCopilot-0.1.0-beta.6-windows-x64.zip)，完整解压。保留 `_internal` 文件夹，双击 **`InterviewCopilotPractice.exe`**。无需安装 Python，首次启动不会自动下载问答或语音模型。
 2. 有自己的服务就点「配置 API」，测试并保存。想本地回答就点「选择本地模型」，下载 0.6B 或 4B，随后在「思考回复」选择「本地免费」。
 3. 需要语音时可单独下载「语音转写」。截图 OCR 已随包提供。详细说明见[免安装版指南](docs/WINDOWS.md)。
 
@@ -36,7 +36,7 @@ Windows 10 / 11 x64  ·  PySide6  ·  AGPL-3.0-only  ·  Beta
 ### 从源码运行
 
 1. 安装 [Python 3.12 x64](https://www.python.org/downloads/windows/)，保留安装器提供的 Python 启动器（`py.exe`）。
-2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.5/InterviewCopilot-0.1.0-beta.5-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
+2. 下载 [Windows 源码包](https://github.com/BoyuQiu/InterviewCopilot/releases/download/v0.1.0-beta.6/InterviewCopilot-0.1.0-beta.6-source.zip)，或选择 **Code → Download ZIP**。完整解压到可写文件夹，核对来源及脚本内容。
 3. 打开含 `main.py` 的文件夹，双击 **`install.bat`**。它会创建独立 Python 环境，安装依赖，执行单元测试和桌面启动自检。第一次安装需要联网，请等待检查结束。
 4. 双击 **`start.bat`** 启动，以后直接用它打开应用。更新源码后请重新运行 `install.bat`。
 

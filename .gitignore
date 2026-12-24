@@ -88,3 +88,4 @@
 !/copilot/https_client.py
 !/tests/test_general_followup.py
 !/tests/test_coding_prompt.py
+!/tests/test_transport_scope.py

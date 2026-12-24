@@ -31,10 +31,10 @@ class LocalRequestTests(unittest.TestCase):
         return mock.start()
 
     def run_question(self, *, mode=config.API_FIRST, automatic=False,
-                     pinned=True, query="", kind="short", selected=SMALL_MODEL):
+                     pinned=True, query="", kind="short", selected=SMALL_MODEL, question=None):
         ui = MagicMock()
         ui.session = Interview()
-        turn = ui.session.question("为什么数据库加了索引反而会让写入变慢？")
+        turn = ui.session.question(question or "为什么数据库加了索引反而会让写入变慢？")
         turn["origin"] = "语音识别 · 自动问答" if automatic else "手动提问"
         ui.questions.currentRow.return_value = 0
         ui.current.return_value = turn
@@ -106,3 +106,21 @@ class LocalRequestTests(unittest.TestCase):
         self.assertIn("怎么分帧", prompt)
         self.assertEqual(prompt.count("长度字段"), 1)
         self.assertNotIn("面试场景", prompt)
+
+    def test_spoken_result_drops_only_known_envelope(self):
+        from copilot.precise_answers import spoken_only
+        text = '{"关键词":"关系","简答":"需要先检查连接。"}'
+        self.assertEqual(spoken_only(text, "先做什么？"), "需要先检查连接。")
+        self.assertEqual(spoken_only(text, "请输出 JSON"), text)
+        for other in ('{"id":2}', '{"问题":"开始","答案":"处理"}', '{"简答": 19}', '{"回答": "未结束'):
+            self.assertEqual(spoken_only(other, "如何检查？"), other)
+
+    def test_ambiguous_transport_preserves_conditions_and_provenance(self):
+        question = "接收消息时分几次读才完整，这应该怎么办？"
+        turn = self.run_question(mode=config.LOCAL_ONLY, automatic=True, question=question)
+        self.assertIn("请核对接口名", turn["model"])
+        self.assertIn("如果提供的是字节流", turn["short"])
+        self.assertNotIn("网络分片", turn["short"])
+        self.provider.stream.assert_not_called()
+        self.run_question(mode=config.LOCAL_ONLY, question="串口" + question)
+        self.provider.stream.assert_called_once()

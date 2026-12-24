@@ -123,6 +123,22 @@ _TOPICS = (
 )
 
 
+# 仅在没有传输方式线索时解释短读的可能性。报文协议和消息队列可能保留边界。
+_NAMED_TRANSPORT = re.compile(
+    r"[A-Za-z]{2,}|串口|串行|并口|总线|协议|网卡|以太网|套接字|网络|数据报|报文|"
+    r"消息队列|中间件|蓝牙|无线|网口|串行口|数据帧|分组交换|中断|寄存器|硬件|数据库|文件", re.I)
+
+
+SHORT_READ_GUIDE = ("先确认接口是否保留消息边界。如果提供的是字节流，一次读到多少跟到达时机、请求长度和超时有关，"
+                "未必正好对应一条消息。先缓存各次读取的内容，按约定的长度或分隔符取出完整消息，余下部分留待下次拼接。"
+                "如果接口保留消息边界，应按接口约定检查接收缓冲容量和截断标志。")
+
+def _possible_short_read(text):
+    return (re.search(r"消息|数据|字节", text) and re.search(r"接收|接到|收到|收取|读|接完|收完", text)
+            and re.search(r"几次|多次|分批|分段|分块|分开|分成|分[两三四五六七八九十\d]+次|"
+                          r"[两三四五六七八九十\d]+次.{0,8}(?:完整|收完|读完)|不完整|读不完|收不完|只.{0,5}一部分", text))
+
+
 def technical_notes(question, focus=""):
     terms = set(re.findall(r"(?<![A-Za-z])(?:UART|SPI|DMA)(?![A-Za-z])", question.upper()))
     if re.search(r"(?<![a-z0-9])RS[ -]?485(?![0-9])", question, re.I):
@@ -147,6 +163,9 @@ def technical_notes(question, focus=""):
             if (direct,specific) == closest:
                 text = (body+"\n"+text).strip()
                 refs = (f"内置技术参考 · {title}\n{body}\n{link}\n"+refs).strip()
+    if not text and not _NAMED_TRANSPORT.search(question) and _possible_short_read(focus or question):
+        text = SHORT_READ_GUIDE
+        refs = "内置技术参考 · 读取长度与消息边界\n" + text + "\nhttps://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html"
     return text, refs
 
 

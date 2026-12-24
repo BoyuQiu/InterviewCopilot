@@ -1,4 +1,5 @@
 """对有明确证据的窄问题提取原文，避免补写无关的第二个事实。"""
+import json
 import re
 
 from .documents import sections
@@ -96,6 +97,22 @@ def focused_card(card, topic, session, i, q):
 
 def spoken_only(value, question):
     """去除口述开头逐字回显的问题，保留界面单独展示的关键词行。"""
+    # 小模型偶尔自作主张把口述答案套在 JSON 中，仅拆出已知的回答结构。
+    # 不解析题目中的数据，不把任意字典、程序结果或内层指令当成回答。
+    text = value.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S | re.I)
+    if fenced:
+        text = fenced[1]
+    if text.startswith("{") and text.endswith("}") and not re.search(r"JSON|字典格式", question, re.I):
+        try:
+            obj = json.loads(text)
+        except (ValueError, RecursionError):
+            obj = None
+        if (isinstance(obj, dict) and set(obj) <= {"关键词", "简答", "回答", "答案"}
+                and len(set(obj) & {"简答", "回答", "答案"}) == 1):
+            answer = obj.get("简答") or obj.get("回答") or obj.get("答案")
+            if isinstance(answer, str) and answer.strip():
+                value = answer.strip()
     head, sep, rest = value.strip().partition("\n")
     header = bool(sep and len(head)<80 and re.search(r"[·、|]",head))
     text = rest.strip() if header else value.strip()

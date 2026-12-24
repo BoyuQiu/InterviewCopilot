@@ -12,7 +12,7 @@ from .config import API_FIRST, CODEX_MANUAL, LOCAL_ONLY, MIXED
 from .widgets import edit_text
 from .local import DEFAULT_MODEL, SMALL_MODEL, ModelProvider
 from .library import PROJECT_NUMBER
-from .reference import technical_notes, unit_check, checked_conversion
+from .reference import SHORT_READ_GUIDE, technical_notes, unit_check, checked_conversion
 from .spoken_case import settlement, wind_price_answer
 from .data_analysis import analysis_reference
 from .voice_draft import voice_draft
@@ -379,8 +379,10 @@ class Generation:
                 return post(lambda:finish(card[0],"本机工程核读",card[1]))
 
             concise = ""
+            conditional = False
             def build_local(*, force_local=False):
-                nonlocal lookup_note, concise
+                nonlocal lookup_note, concise, conditional
+                conditional = False
                 concise = ""
                 if coding:
                     if cfg["strict_notes"]:
@@ -471,6 +473,7 @@ class Generation:
                     anchor = query[len(q):].strip() if i > 0 and query.startswith(q) else ""
                     previous = snap.turns[i - 1].get("answer", "") if anchor else ""
                     concise = short_technical_prompt(q, notes, anchor, previous)
+                    conditional = notes == SHORT_READ_GUIDE
                 if reason and personal and not facts and notes and not cfg["strict_notes"]:
                     reason += "\n\n技术参考（不代表个人经历）\n" + notes
                 if market_example and prompt:
@@ -512,6 +515,9 @@ class Generation:
                 for index,candidate in enumerate(candidates):
                     if token.is_set():
                         return None,None
+                    # 轻量模型容易混淆“保留消息边界”和“字节流”，不能从缺失的接口名猜协议。
+                    if conditional and candidate == SMALL_MODEL:
+                        return SHORT_READ_GUIDE, prefix + "本机技术参考 · 请核对接口名"
                     chosen = concise if concise and candidate == SMALL_MODEL else prompt
                     key=(cache_scope,candidate,chosen)
                     if kind=="short" and not force:
